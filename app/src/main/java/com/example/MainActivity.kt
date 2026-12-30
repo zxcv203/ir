@@ -3,11 +3,13 @@ package com.example
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,11 +53,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.RemoteWithButtons
 import com.example.ui.AcDisplayState
+import com.example.ui.PulseIrUiState
 import com.example.ui.PulseIrViewModel
 import com.example.ui.screens.AddCustomButtonSheet
+import com.example.ui.screens.AddRemoteSheet
 import com.example.ui.screens.AutoFinderSheet
 import com.example.ui.screens.ConfirmDeleteDialog
 import com.example.ui.screens.DatabaseScreen
@@ -63,7 +66,6 @@ import com.example.ui.screens.HardwareTestGuideDialog
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ImportIrSheet
 import com.example.ui.screens.MacrosScreen
-import com.example.ui.screens.NewRemoteDialog
 import com.example.ui.screens.RemoteScreen
 import com.example.ui.screens.ToolsScreen
 import com.example.ui.theme.AmberGlow
@@ -85,6 +87,8 @@ private enum class HomeTab {
 }
 
 class MainActivity : ComponentActivity() {
+    private val sharedViewModel: PulseIrViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -93,16 +97,35 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             PulseIrTheme {
-                PulseIrApp()
+                PulseIrApp(viewModel = sharedViewModel)
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                if (sharedViewModel.handleHardwareVolumeKey(isUp = true)) return true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                if (sharedViewModel.handleHardwareVolumeKey(isUp = false)) return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            sharedViewModel.isHardwareVolumeOverrideActive()
+        ) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 }
 
 @Composable
-fun PulseIrApp(
-    viewModel: PulseIrViewModel = viewModel()
-) {
+fun PulseIrApp(viewModel: PulseIrViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val baseContext = LocalContext.current
 
@@ -134,12 +157,12 @@ private fun buildLocalizedContext(base: Context, languageCode: String): Context 
 @Composable
 private fun PulseIrAppContent(
     viewModel: PulseIrViewModel,
-    uiState: com.example.ui.PulseIrUiState
+    uiState: PulseIrUiState
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by remember { mutableStateOf(HomeTab.REMOTES) }
-    var showNewRemoteDialog by remember { mutableStateOf(false) }
+    var showAddRemoteSheet by remember { mutableStateOf(false) }
     var showImportIrSheet by remember { mutableStateOf(false) }
     var showAddButtonSheet by remember { mutableStateOf(false) }
     var showTestGuide by remember { mutableStateOf(false) }
@@ -241,11 +264,14 @@ private fun PulseIrAppContent(
                         HomeTab.REMOTES -> HomeScreen(
                             uiState = uiState,
                             onFilterSelected = viewModel::setFilter,
+                            onRoomSelected = viewModel::setRoomFilter,
+                            onMoveRemote = viewModel::moveRemote,
                             onRemoteClick = { viewModel.selectRemote(it) },
                             onDeleteRemote = { pendingDeleteRemote = it },
-                            onOpenNewRemote = { showNewRemoteDialog = true },
-                            onOpenImportIr = { showImportIrSheet = true },
+                            onOpenAddRemote = { showAddRemoteSheet = true },
+                            onImportQrPayload = viewModel::importQrPayload,
                             onOpenTestGuide = { showTestGuide = true },
+                            onShowMessage = viewModel::showMessage,
                             selectedDeviceId = selectedId
                         )
                         HomeTab.DATABASE -> DatabaseScreen(
@@ -275,6 +301,18 @@ private fun PulseIrAppContent(
                         HomeTab.TOOLS -> ToolsScreen(
                             languageCode = uiState.languageCode,
                             remotes = uiState.remotes,
+                            notificationBarEnabled = uiState.prefs.notificationBarEnabled,
+                            hwVolumeEnabled = uiState.prefs.hwVolumeEnabled,
+                            autoReconnect = uiState.prefs.autoReconnect,
+                            keepScreenAwake = uiState.prefs.keepScreenAwake,
+                            oledDimMode = uiState.prefs.oledDimMode,
+                            compactGrid = uiState.prefs.compactGrid,
+                            onToggleNotificationBar = viewModel::setNotificationBarEnabled,
+                            onToggleHwVolume = viewModel::setHardwareVolumeEnabled,
+                            onToggleAutoReconnect = viewModel::setAutoReconnect,
+                            onToggleKeepAwake = viewModel::setKeepScreenAwake,
+                            onToggleOledDim = viewModel::setOledDimMode,
+                            onToggleCompactGrid = viewModel::setCompactGrid,
                             onLanguageChange = viewModel::setLanguage,
                             onOpenAutoFinder = {
                                 viewModel.ensureIrdbSyncedIfEmpty()
@@ -287,40 +325,58 @@ private fun PulseIrAppContent(
                     }
                 }
 
+                @Composable
+                fun RenderRemote(remote: RemoteWithButtons, showBack: Boolean) {
+                    RemoteScreen(
+                        remote = remote,
+                        hasEmitter = uiState.hasIrEmitter,
+                        connectionState = uiState.connectionStates[remote.device.id],
+                        pulseSequenceId = uiState.pulseSequenceId,
+                        lastSendResult = uiState.lastSendResult,
+                        acDisplayState = uiState.acStates[remote.device.id] ?: AcDisplayState(),
+                        sleepTimerRemainingSec = uiState.sleepTimerRemainingSec,
+                        keepScreenAwake = uiState.prefs.keepScreenAwake,
+                        oledDimMode = uiState.prefs.oledDimMode,
+                        hwVolumeEnabled = uiState.prefs.hwVolumeEnabled,
+                        compactGrid = uiState.prefs.compactGrid,
+                        autoReconnect = uiState.prefs.autoReconnect,
+                        showBackButton = showBack,
+                        onBack = { viewModel.selectRemote(null) },
+                        onPressButton = { btn -> viewModel.pressButton(remote, btn) },
+                        onLaunchApp = { appKey -> viewModel.launchApp(remote, appKey) },
+                        onSendText = { text -> viewModel.sendRemoteText(remote, text) },
+                        onSendSpecialKey = { key -> viewModel.sendSpecialKey(remote, key) },
+                        onMouseMove = viewModel::sendMouseMove,
+                        onMouseClick = viewModel::sendMouseClick,
+                        onConnect = { viewModel.connectRemote(remote) },
+                        onDisconnect = { viewModel.disconnectRemote(remote) },
+                        onOpenAddButton = { showAddButtonSheet = true },
+                        onDeleteButton = viewModel::deleteButton,
+                        onCustomizeButton = viewModel::customizeButton,
+                        onStartSleepTimer = { mins -> viewModel.startSleepTimer(remote, mins) },
+                        onCancelSleepTimer = viewModel::cancelSleepTimer,
+                        onSaveRoom = { room -> viewModel.saveRemoteRoom(remote.device.id, room) },
+                        onSaveMac = { mac -> viewModel.saveRemoteMac(remote.device.id, mac) },
+                        onSendWol = { mac -> viewModel.sendWakeOnLan(mac, remote.device.hostAddress) },
+                        onToggleKeepAwake = viewModel::setKeepScreenAwake,
+                        onToggleOledDim = viewModel::setOledDimMode,
+                        onToggleHwVolume = viewModel::setHardwareVolumeEnabled,
+                        onToggleCompactGrid = viewModel::setCompactGrid,
+                        onShowMessage = viewModel::showMessage
+                    )
+                }
+
                 if (isExpanded) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .width(390.dp)
-                                .fillMaxHeight()
-                        ) {
+                        Box(modifier = Modifier.width(390.dp).fillMaxHeight()) {
                             tabContent(activeRemote?.device?.id)
                         }
                         VerticalDivider(color = HardwareBorder, thickness = 1.dp)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        ) {
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             if (activeRemote != null) {
-                                RemoteScreen(
-                                    remote = activeRemote,
-                                    hasEmitter = uiState.hasIrEmitter,
-                                    pulseSequenceId = uiState.pulseSequenceId,
-                                    lastTransmission = uiState.lastTransmission,
-                                    acDisplayState = uiState.acStates[activeRemote.device.id] ?: AcDisplayState(),
-                                    showBackButton = false,
-                                    onBack = {},
-                                    onPressButton = viewModel::transmitButton,
-                                    onOpenAddButton = { showAddButtonSheet = true },
-                                    onDeleteButton = viewModel::deleteButton,
-                                    onShowMessage = viewModel::showMessage
-                                )
+                                RenderRemote(activeRemote, showBack = false)
                             } else {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
                                         text = stringResource(R.string.last_signal_idle),
                                         style = MaterialTheme.typography.titleMedium,
@@ -334,19 +390,7 @@ private fun PulseIrAppContent(
                     val selected = uiState.selectedRemote
                     if (selected != null) {
                         BackHandler { viewModel.selectRemote(null) }
-                        RemoteScreen(
-                            remote = selected,
-                            hasEmitter = uiState.hasIrEmitter,
-                            pulseSequenceId = uiState.pulseSequenceId,
-                            lastTransmission = uiState.lastTransmission,
-                            acDisplayState = uiState.acStates[selected.device.id] ?: AcDisplayState(),
-                            showBackButton = true,
-                            onBack = { viewModel.selectRemote(null) },
-                            onPressButton = viewModel::transmitButton,
-                            onOpenAddButton = { showAddButtonSheet = true },
-                            onDeleteButton = viewModel::deleteButton,
-                            onShowMessage = viewModel::showMessage
-                        )
+                        RenderRemote(selected, showBack = true)
                     } else {
                         if (activeTab != HomeTab.REMOTES) {
                             BackHandler { activeTab = HomeTab.REMOTES }
@@ -355,13 +399,37 @@ private fun PulseIrAppContent(
                     }
                 }
 
-                if (showNewRemoteDialog) {
-                    NewRemoteDialog(
-                        onDismiss = { showNewRemoteDialog = false },
-                        onCreate = { name, brand, type ->
-                            showNewRemoteDialog = false
+                if (showAddRemoteSheet) {
+                    AddRemoteSheet(
+                        discoveredWifiDevices = uiState.transportUi.discoveredWifiDevices,
+                        isScanningWifi = uiState.transportUi.isScanningWifi,
+                        bondedBtDevices = uiState.transportUi.bondedBtDevices,
+                        isBtApiSupported = uiState.transportUi.isBtApiSupported,
+                        isBtEnabled = uiState.transportUi.isBtEnabled,
+                        hasBtPermissions = uiState.transportUi.hasBtPermissions,
+                        isBtHidRegistered = uiState.transportUi.isBtHidRegistered,
+                        btError = uiState.transportUi.btError,
+                        onStartWifiScan = viewModel::startWifiScan,
+                        onStopWifiScan = viewModel::stopWifiScan,
+                        onRefreshBluetooth = viewModel::refreshBluetoothState,
+                        onStartBluetoothHid = viewModel::startBluetoothHid,
+                        onCreateIrRemote = { name, brand, type ->
+                            showAddRemoteSheet = false
                             viewModel.createRemote(name, brand, type) {}
-                        }
+                        },
+                        onOpenImportIr = {
+                            showAddRemoteSheet = false
+                            showImportIrSheet = true
+                        },
+                        onAddWifiRemote = { name, brand, ip, port ->
+                            showAddRemoteSheet = false
+                            viewModel.createWifiRemote(name, brand, ip, port) {}
+                        },
+                        onAddBluetoothRemote = { name, address ->
+                            showAddRemoteSheet = false
+                            viewModel.createBluetoothRemote(name, address) {}
+                        },
+                        onDismiss = { showAddRemoteSheet = false }
                     )
                 }
 

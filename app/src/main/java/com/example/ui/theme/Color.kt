@@ -32,3 +32,9 @@ val InkTertiary = Color(0xFF6B6B75)
 // Status Signals
 val StatusEmerald = Color(0xFF34D399)
 val StatusEmeraldContainer = Color(0xFF112921)
+
+// Transport Semantics
+val WifiCyan = Color(0xFF38BDF8)
+val WifiCyanMuted = Color(0xFF102A3A)
+val BtIndigo = Color(0xFF818CF8)
+val BtIndigoMuted = Color(0xFF1E2240)

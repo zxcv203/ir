@@ -58,7 +58,7 @@ import com.example.ui.theme.StatusEmerald
  * Returns the list of buttons not already placed in fixed deck slots so they render below.
  */
 @Composable
-fun TvRemoteDeck(
+fun tvRemoteDeck(
     buttons: List<RemoteButtonEntity>,
     onPress: (RemoteButtonEntity) -> Unit
 ): List<RemoteButtonEntity> {
@@ -172,7 +172,7 @@ fun TvRemoteDeck(
  * Air Conditioner remote hardware layout with digital amber readout strip.
  */
 @Composable
-fun AcRemoteDeck(
+fun acRemoteDeck(
     buttons: List<RemoteButtonEntity>,
     displayState: AcDisplayState,
     onPress: (RemoteButtonEntity) -> Unit
@@ -317,7 +317,7 @@ fun AcRemoteDeck(
  * AV Receiver remote hardware layout with master volume bar, input selector grid, and EQ strip.
  */
 @Composable
-fun ReceiverRemoteDeck(
+fun receiverRemoteDeck(
     buttons: List<RemoteButtonEntity>,
     onPress: (RemoteButtonEntity) -> Unit
 ): List<RemoteButtonEntity> {
@@ -681,7 +681,8 @@ fun NumpadDeck(
                         iconKey = "radio",
                         format = com.example.ir.IrFormat.NEC.name,
                         frequencyHz = 38_000,
-                        payload = "$baseAddress:${defaultDigitNecCmd(key)}"
+                        payload = "$baseAddress:${defaultDigitNecCmd(key)}",
+                        commandKey = if (key.length == 1 && key[0] in '0'..'9') "DIGIT_$key" else key.uppercase()
                     )
                     HardwareKeyButton(
                         label = if (key == "Dash") "– / ." else key,
@@ -741,7 +742,16 @@ fun MediaPlaybackDeck(
                         iconKey = "radio",
                         format = com.example.ir.IrFormat.NEC.name,
                         frequencyHz = 38_000,
-                        payload = "$baseAddress:${slot.necCmd}"
+                        payload = "$baseAddress:${slot.necCmd}",
+                        commandKey = when (slot.label) {
+                            "Prev" -> "PREV"
+                            "Play / Pause" -> "PLAY_PAUSE"
+                            "Next" -> "NEXT"
+                            "Rewind" -> "REWIND"
+                            "Stop" -> "STOP"
+                            "Fast Fwd" -> "FAST_FWD"
+                            else -> null
+                        }
                     )
                     HardwareKeyButton(
                         label = slot.label,

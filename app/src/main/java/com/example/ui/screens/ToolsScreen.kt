@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,6 +65,18 @@ import com.example.ui.theme.InkSecondary
 fun ToolsScreen(
     languageCode: String,
     remotes: List<RemoteWithButtons>,
+    notificationBarEnabled: Boolean,
+    hwVolumeEnabled: Boolean,
+    autoReconnect: Boolean,
+    keepScreenAwake: Boolean,
+    oledDimMode: Boolean,
+    compactGrid: Boolean,
+    onToggleNotificationBar: (Boolean) -> Unit,
+    onToggleHwVolume: (Boolean) -> Unit,
+    onToggleAutoReconnect: (Boolean) -> Unit,
+    onToggleKeepAwake: (Boolean) -> Unit,
+    onToggleOledDim: (Boolean) -> Unit,
+    onToggleCompactGrid: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
     onOpenAutoFinder: () -> Unit,
     onRestoreBackupJson: (String) -> Unit,
@@ -67,6 +85,13 @@ fun ToolsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onToggleNotificationBar(true)
+        else onShowMessage("Notification permission denied")
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -273,6 +298,41 @@ fun ToolsScreen(
             }
         }
 
+        // Universal remote preferences & Notification Bar
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = DeckSurface,
+                border = BorderStroke(1.dp, HardwareBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.remote_settings_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkPrimary
+                    )
+                    ToolsSwitchRow(stringResource(R.string.pref_notif_bar), notificationBarEnabled) { enable ->
+                        if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onToggleNotificationBar(enable)
+                        }
+                    }
+                    ToolsSwitchRow(stringResource(R.string.pref_hw_volume), hwVolumeEnabled, onToggleHwVolume)
+                    ToolsSwitchRow(stringResource(R.string.pref_auto_reconnect), autoReconnect, onToggleAutoReconnect)
+                    ToolsSwitchRow(stringResource(R.string.pref_keep_awake), keepScreenAwake, onToggleKeepAwake)
+                    ToolsSwitchRow(stringResource(R.string.pref_oled_dim), oledDimMode, onToggleOledDim)
+                    ToolsSwitchRow(stringResource(R.string.pref_compact_grid), compactGrid, onToggleCompactGrid)
+                }
+            }
+        }
+
         // Widget & Quick Settings Tile info
         item {
             Surface(
@@ -317,5 +377,25 @@ fun ToolsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ToolsSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = InkSecondary, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = AmberInk, checkedTrackColor = AmberPrimary)
+        )
     }
 }

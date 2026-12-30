@@ -1,7 +1,6 @@
 package com.example.ir
 
 import org.json.JSONObject
-import java.util.Base64
 import kotlin.math.roundToInt
 
 /**
@@ -22,8 +21,8 @@ object SmartIrBroadlinkDecoder {
         require(cleaned.isNotEmpty()) { "Empty Broadlink Base64 code." }
         val bytes = try {
             android.util.Base64.decode(cleaned, android.util.Base64.DEFAULT)
-        } catch (_: Throwable) {
-            Base64.getDecoder().decode(cleaned)
+        } catch (_: RuntimeException) {
+            decodeBase64PureKotlin(cleaned)
         }
         require(bytes.size >= 6) { "Broadlink packet too short (${bytes.size} bytes)." }
         val header = bytes[0].toInt() and 0xFF
@@ -155,5 +154,33 @@ object SmartIrBroadlinkDecoder {
             buttons = buttons,
             skippedCount = skipped
         )
+    }
+
+    /**
+     * Pure-Kotlin RFC-4648 Base64 decoder (compatible with API 24+ and local JVM unit tests).
+     */
+    private fun decodeBase64PureKotlin(input: String): ByteArray {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val clean = input.filter { !it.isWhitespace() }
+        require(clean.isNotEmpty() && clean.length % 4 == 0) { "Invalid Base64 length." }
+        val out = ArrayList<Byte>((clean.length * 3) / 4)
+        var i = 0
+        while (i < clean.length) {
+            val c0 = clean[i]
+            val c1 = clean[i + 1]
+            val c2 = clean[i + 2]
+            val c3 = clean[i + 3]
+            val v0 = alphabet.indexOf(c0)
+            val v1 = alphabet.indexOf(c1)
+            require(v0 >= 0 && v1 >= 0) { "Invalid Base64 character." }
+            val v2 = if (c2 == '=') -1 else alphabet.indexOf(c2).also { require(it >= 0) { "Invalid Base64 character." } }
+            val v3 = if (c3 == '=') -1 else alphabet.indexOf(c3).also { require(it >= 0) { "Invalid Base64 character." } }
+            val triple = (v0 shl 18) or (v1 shl 12) or ((if (v2 >= 0) v2 else 0) shl 6) or (if (v3 >= 0) v3 else 0)
+            out.add(((triple shr 16) and 0xFF).toByte())
+            if (v2 >= 0) out.add(((triple shr 8) and 0xFF).toByte())
+            if (v3 >= 0) out.add((triple and 0xFF).toByte())
+            i += 4
+        }
+        return out.toByteArray()
     }
 }

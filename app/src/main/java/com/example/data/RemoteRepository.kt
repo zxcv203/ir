@@ -124,6 +124,82 @@ class RemoteRepository(
         dao.deleteMacroById(macroId)
     }
 
+    suspend fun createWifiRemote(
+        name: String,
+        brand: com.example.transport.WifiTvBrand,
+        hostAddress: String,
+        port: Int = brand.defaultPort,
+        pairingToken: String? = null
+    ): Long = withContext(Dispatchers.IO) {
+        val count = dao.getRemoteCount()
+        val device = RemoteDeviceEntity(
+            name = name.trim().ifBlank { "${brand.displayName} TV" },
+            brand = brand.displayName,
+            deviceType = DeviceType.TV.name,
+            sortOrder = count,
+            connectionType = com.example.transport.ConnectionType.WIFI.name,
+            hostAddress = hostAddress.trim(),
+            port = port,
+            wifiBrand = brand.name,
+            pairingToken = pairingToken
+        )
+        val buttons = com.example.transport.RemoteCommandKeys.starterButtonsFor(
+            connectionType = com.example.transport.ConnectionType.WIFI,
+            deviceType = DeviceType.TV
+        )
+        dao.insertRemoteWithButtons(device, buttons)
+    }
+
+    suspend fun createBluetoothRemote(
+        name: String,
+        bluetoothAddress: String
+    ): Long = withContext(Dispatchers.IO) {
+        val count = dao.getRemoteCount()
+        val device = RemoteDeviceEntity(
+            name = name.trim().ifBlank { "Bluetooth Device" },
+            brand = "Bluetooth HID",
+            deviceType = DeviceType.TV.name,
+            sortOrder = count,
+            connectionType = com.example.transport.ConnectionType.BLUETOOTH_HID.name,
+            bluetoothAddress = bluetoothAddress.trim()
+        )
+        val buttons = com.example.transport.RemoteCommandKeys.starterButtonsFor(
+            connectionType = com.example.transport.ConnectionType.BLUETOOTH_HID,
+            deviceType = DeviceType.TV
+        )
+        dao.insertRemoteWithButtons(device, buttons)
+    }
+
+    suspend fun getRemoteById(deviceId: Long): RemoteDeviceEntity? = withContext(Dispatchers.IO) {
+        dao.getRemoteById(deviceId)
+    }
+
+    suspend fun updateWifiPairingToken(deviceId: Long, token: String?) = withContext(Dispatchers.IO) {
+        dao.updateWifiPairingToken(deviceId, token)
+    }
+
+    suspend fun updateRemoteRoom(deviceId: Long, roomTag: String) = withContext(Dispatchers.IO) {
+        dao.updateRemoteRoom(deviceId, roomTag.trim().ifBlank { "Living Room" })
+    }
+
+    suspend fun updateRemoteMac(deviceId: Long, mac: String?) = withContext(Dispatchers.IO) {
+        dao.updateRemoteMac(deviceId, mac?.trim()?.takeIf { it.isNotEmpty() })
+    }
+
+    suspend fun reorderRemotes(orderedIds: List<Long>) = withContext(Dispatchers.IO) {
+        orderedIds.forEachIndexed { index, id ->
+            dao.updateRemoteSortOrder(id, index)
+        }
+    }
+
+    suspend fun updateButtonCustomization(
+        buttonId: Long,
+        isPinned: Boolean,
+        colorHex: String?
+    ) = withContext(Dispatchers.IO) {
+        dao.updateButtonCustomization(buttonId, isPinned, colorHex)
+    }
+
     suspend fun restoreBackupJson(jsonText: String): Result<Int> = withContext(Dispatchers.IO) {
         BackupExporter.parseLibraryBackupJson(jsonText).map { pairs ->
             var inserted = 0

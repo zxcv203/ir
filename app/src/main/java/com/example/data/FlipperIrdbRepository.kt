@@ -8,6 +8,7 @@ import com.example.ir.IrdbSource
 import com.example.ir.LircConfParser
 import com.example.ir.ParsedFlipperButton
 import com.example.ir.SmartIrBroadlinkDecoder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -193,7 +194,9 @@ class FlipperIrdbRepository(
         val (repo, branch) = try {
             val j = fetchTreeJson(LIRC_REPO, "master")
             if (j.getJSONArray("tree").length() > 0) LIRC_REPO to "master" else LIRC_FALLBACK_REPO to "master"
-        } catch (_: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             LIRC_FALLBACK_REPO to "master"
         }
         val tree = fetchTreeJson(repo, branch).getJSONArray("tree")

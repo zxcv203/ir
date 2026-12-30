@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MacroEntity::class,
         MacroStepEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -81,6 +81,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `connectionType` TEXT NOT NULL DEFAULT 'IR'")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `hostAddress` TEXT")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `port` INTEGER")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `wifiBrand` TEXT")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `pairingToken` TEXT")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `bluetoothAddress` TEXT")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `macAddress` TEXT")
+                db.execSQL("ALTER TABLE `remotes` ADD COLUMN `roomTag` TEXT NOT NULL DEFAULT 'Living Room'")
+                db.execSQL("ALTER TABLE `remote_buttons` ADD COLUMN `connectionType` TEXT NOT NULL DEFAULT 'IR'")
+                db.execSQL("ALTER TABLE `remote_buttons` ADD COLUMN `commandKey` TEXT")
+                db.execSQL("ALTER TABLE `remote_buttons` ADD COLUMN `isPinned` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `remote_buttons` ADD COLUMN `customColorHex` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -88,7 +105,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "pulse_ir_database.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

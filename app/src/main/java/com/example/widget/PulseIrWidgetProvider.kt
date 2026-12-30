@@ -13,8 +13,10 @@ import com.example.data.AppDatabase
 import com.example.data.AppPrefs
 import com.example.ir.ButtonSection
 import com.example.ir.IrManagerHelper
+import com.example.transport.ConnectionType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /**
@@ -28,8 +30,17 @@ class PulseIrWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (widgetId in appWidgetIds) {
-            updateWidget(context, appWidgetManager, widgetId)
+        if (appWidgetIds.isEmpty()) return
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                appWidgetIds.map { widgetId ->
+                    launch { updateWidgetSuspend(appCtx, appWidgetManager, widgetId) }
+                }.joinAll()
+            } finally {
+                pending.finish()
+            }
         }
     }
 
@@ -59,14 +70,17 @@ class PulseIrWidgetProvider : AppWidgetProvider() {
         const val ACTION_VOL_UP = "com.example.widget.ACTION_VOL_UP"
 
         fun requestUpdateAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, PulseIrWidgetProvider::class.java))
+            val appCtx = context.applicationContext
+            val manager = AppWidgetManager.getInstance(appCtx)
+            val ids = manager.getAppWidgetIds(ComponentName(appCtx, PulseIrWidgetProvider::class.java))
             if (ids.isNotEmpty()) {
-                for (id in ids) updateWidget(context, manager, id)
+                CoroutineScope(Dispatchers.IO).launch {
+                    for (id in ids) updateWidgetSuspend(appCtx, manager, id)
+                }
             }
         }
 
-        private fun updateWidget(
+        private suspend fun updateWidgetSuspend(
             context: Context,
             manager: AppWidgetManager,
             widgetId: Int
@@ -84,14 +98,12 @@ class PulseIrWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_btn_vol_down, actionIntent(context, ACTION_VOL_DOWN, 3))
             views.setOnClickPendingIntent(R.id.widget_btn_vol_up, actionIntent(context, ACTION_VOL_UP, 4))
 
-            CoroutineScope(Dispatchers.IO).launch {
-                val dao = AppDatabase.getInstance(context).remoteDao()
-                val activeId = AppPrefs.getActiveRemoteId(context)
-                val remote = if (activeId > 0) dao.getRemoteWithButtons(activeId) else null
-                val title = remote?.device?.name ?: dao.getFirstRemote()?.name ?: "PulseIR"
-                views.setTextViewText(R.id.widget_remote_title, title)
-                manager.updateAppWidget(widgetId, views)
-            }
+            val dao = AppDatabase.getInstance(context).remoteDao()
+            val activeId = AppPrefs.getActiveRemoteId(context)
+            val remote = if (activeId > 0) dao.getRemoteWithButtons(activeId) else null
+            val title = remote?.device?.name ?: dao.getFirstRemote()?.name ?: context.getString(R.string.app_name)
+            views.setTextViewText(R.id.widget_remote_title, title)
+            manager.updateAppWidget(widgetId, views)
         }
 
         private fun actionIntent(context: Context, action: String, reqCode: Int): PendingIntent {
@@ -110,6 +122,7 @@ class PulseIrWidgetProvider : AppWidgetProvider() {
             val remote = (if (activeId > 0) dao.getRemoteWithButtons(activeId) else null)
                 ?: dao.getFirstRemote()?.let { dao.getRemoteWithButtons(it.id) }
                 ?: return
+            if (remote.device.transportType != ConnectionType.IR) return
             val btn = remote.sortedButtons.firstOrNull { it.buttonSection == section } ?: return
             IrManagerHelper(context).transmitButton(btn.label, btn.irFormat, btn.frequencyHz, btn.payload)
         }

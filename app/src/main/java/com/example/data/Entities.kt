@@ -20,10 +20,24 @@ data class RemoteDeviceEntity(
     val brand: String,
     val deviceType: String, // DeviceType.name
     val createdAt: Long = System.currentTimeMillis(),
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val connectionType: String = "IR", // ConnectionType.name
+    val hostAddress: String? = null,
+    val port: Int? = null,
+    val wifiBrand: String? = null, // WifiTvBrand.name
+    val pairingToken: String? = null,
+    val bluetoothAddress: String? = null,
+    val macAddress: String? = null,
+    val roomTag: String = "Living Room"
 ) {
     val type: DeviceType
         get() = DeviceType.fromString(deviceType)
+
+    val transportType: com.example.transport.ConnectionType
+        get() = com.example.transport.ConnectionType.fromString(connectionType)
+
+    val tvBrand: com.example.transport.WifiTvBrand?
+        get() = wifiBrand?.let { com.example.transport.WifiTvBrand.fromString(it) }
 }
 
 /**
@@ -50,13 +64,20 @@ data class RemoteButtonEntity(
     val format: String, // IrFormat.name
     val frequencyHz: Int,
     val payload: String,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val connectionType: String = "IR", // ConnectionType.name
+    val commandKey: String? = null,
+    val isPinned: Boolean = false,
+    val customColorHex: String? = null
 ) {
     val buttonSection: ButtonSection
         get() = ButtonSection.fromString(section)
 
     val irFormat: IrFormat
         get() = IrFormat.fromString(format)
+
+    val transportType: com.example.transport.ConnectionType
+        get() = com.example.transport.ConnectionType.fromString(connectionType)
 }
 
 /**

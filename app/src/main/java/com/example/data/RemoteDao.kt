@@ -86,6 +86,24 @@ interface RemoteDao {
     @Query("SELECT * FROM remotes WHERE id = :deviceId LIMIT 1")
     suspend fun getRemoteWithButtons(deviceId: Long): RemoteWithButtons?
 
+    @Query("SELECT * FROM remotes WHERE id = :deviceId LIMIT 1")
+    suspend fun getRemoteById(deviceId: Long): RemoteDeviceEntity?
+
+    @Query("UPDATE remotes SET pairingToken = :token WHERE id = :deviceId")
+    suspend fun updateWifiPairingToken(deviceId: Long, token: String?)
+
+    @Query("UPDATE remotes SET roomTag = :roomTag WHERE id = :deviceId")
+    suspend fun updateRemoteRoom(deviceId: Long, roomTag: String)
+
+    @Query("UPDATE remotes SET macAddress = :mac WHERE id = :deviceId")
+    suspend fun updateRemoteMac(deviceId: Long, mac: String?)
+
+    @Query("UPDATE remotes SET sortOrder = :sortOrder WHERE id = :deviceId")
+    suspend fun updateRemoteSortOrder(deviceId: Long, sortOrder: Int)
+
+    @Query("UPDATE remote_buttons SET isPinned = :isPinned, customColorHex = :colorHex WHERE id = :buttonId")
+    suspend fun updateButtonCustomization(buttonId: Long, isPinned: Boolean, colorHex: String?)
+
     // --- Macros / Scenes ---
 
     @Transaction

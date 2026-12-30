@@ -19,21 +19,18 @@ object BackupExporter {
         sb.appendLine("# Exported from PulseIR: ${remote.device.name} (${remote.device.brand})")
 
         for (btn in remote.sortedButtons) {
-            sb.appendLine("#")
-            val safeName = btn.label.replace(Regex("[^A-Za-z0-9_+\\-]"), "_").ifBlank { "Key" }
-            sb.appendLine("name: $safeName")
             val converted = IrManagerHelper.convertPayloadToPattern(btn.irFormat, btn.frequencyHz, btn.payload)
             if (converted.isSuccess) {
+                sb.appendLine("#")
+                val safeName = btn.label.replace(Regex("[^A-Za-z0-9_+\\-]"), "_").ifBlank { "Key" }
                 val raw = converted.getOrThrow()
+                sb.appendLine("name: $safeName")
                 sb.appendLine("type: raw")
                 sb.appendLine("frequency: ${raw.frequencyHz}")
                 sb.appendLine("duty_cycle: 0.330000")
                 sb.appendLine("data: ${raw.pattern.joinToString(" ")}")
             } else {
-                sb.appendLine("type: raw")
-                sb.appendLine("frequency: ${btn.frequencyHz}")
-                sb.appendLine("duty_cycle: 0.330000")
-                sb.appendLine("data: 9000 4500 562 562")
+                sb.appendLine("# Skipped non-IR or unconvertible button: ${btn.label}")
             }
         }
         return sb.toString()
@@ -42,7 +39,7 @@ object BackupExporter {
     fun exportLibraryToJson(remotes: List<RemoteWithButtons>): String {
         val root = JSONObject()
         root.put("app", "PulseIR")
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
 
         val arr = JSONArray()
@@ -51,6 +48,11 @@ object BackupExporter {
             rObj.put("name", remote.device.name)
             rObj.put("brand", remote.device.brand)
             rObj.put("type", remote.device.deviceType)
+            rObj.put("connectionType", remote.device.connectionType)
+            remote.device.hostAddress?.let { rObj.put("hostAddress", it) }
+            remote.device.port?.let { rObj.put("port", it) }
+            remote.device.wifiBrand?.let { rObj.put("wifiBrand", it) }
+            remote.device.bluetoothAddress?.let { rObj.put("bluetoothAddress", it) }
             val bArr = JSONArray()
             for (btn in remote.sortedButtons) {
                 val bObj = JSONObject()
@@ -60,6 +62,8 @@ object BackupExporter {
                 bObj.put("format", btn.format)
                 bObj.put("frequencyHz", btn.frequencyHz)
                 bObj.put("payload", btn.payload)
+                bObj.put("connectionType", btn.connectionType)
+                btn.commandKey?.let { bObj.put("commandKey", it) }
                 bArr.put(bObj)
             }
             rObj.put("buttons", bArr)
@@ -76,11 +80,19 @@ object BackupExporter {
             val result = mutableListOf<Pair<RemoteDeviceEntity, List<RemoteButtonEntity>>>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val connType = com.example.transport.ConnectionType.fromString(
+                    obj.optString("connectionType", "IR")
+                ).name
                 val device = RemoteDeviceEntity(
                     name = obj.getString("name"),
                     brand = obj.optString("brand", "Custom"),
                     deviceType = DeviceType.fromString(obj.optString("type")).name,
-                    sortOrder = i
+                    sortOrder = i,
+                    connectionType = connType,
+                    hostAddress = obj.optString("hostAddress").takeIf { it.isNotBlank() },
+                    port = if (obj.has("port")) obj.optInt("port") else null,
+                    wifiBrand = obj.optString("wifiBrand").takeIf { it.isNotBlank() },
+                    bluetoothAddress = obj.optString("bluetoothAddress").takeIf { it.isNotBlank() }
                 )
                 val bArr = obj.optJSONArray("buttons")
                 val buttons = mutableListOf<RemoteButtonEntity>()
@@ -96,7 +108,11 @@ object BackupExporter {
                                 format = IrFormat.fromString(b.optString("format")).name,
                                 frequencyHz = b.optInt("frequencyHz", 38_000),
                                 payload = b.getString("payload"),
-                                sortOrder = j
+                                sortOrder = j,
+                                connectionType = com.example.transport.ConnectionType.fromString(
+                                    b.optString("connectionType", connType)
+                                ).name,
+                                commandKey = b.optString("commandKey").takeIf { it.isNotBlank() }
                             )
                         )
                     }
