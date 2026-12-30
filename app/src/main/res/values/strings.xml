@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">PulseIR</string>
+    <string name="ir_ready_title">IR Blaster Ready</string>
+    <string name="ir_ready_subtitle">Hardware emitter online • Ready to transmit</string>
+    <string name="ir_unavailable_title">No IR Emitter Detected</string>
+    <string name="ir_unavailable_subtitle">Preview mode active • Signals are validated and simulated without crashing</string>
+    <string name="filter_all">All</string>
+    <string name="filter_tv">TV</string>
+    <string name="filter_ac">AC</string>
+    <string name="filter_receiver">Receiver</string>
+    <string name="fab_add_remote">Add Remote</string>
+    <string name="action_import_ir">Import .ir</string>
+    <string name="action_new_remote">New Remote</string>
+    <string name="action_add_button">Add Button</string>
+    <string name="action_test_guide">Hardware Test Guide</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_import">Import</string>
+    <string name="empty_remotes_title">No remotes in this category</string>
+    <string name="empty_remotes_subtitle">Tap the amber + button to create a blank remote or import a Flipper-IRDB .ir file.</string>
+    <string name="last_signal_idle">Tap any button to transmit IR signal</string>
+</resources>

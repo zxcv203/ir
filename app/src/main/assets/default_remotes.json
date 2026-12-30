@@ -1,0 +1,59 @@
+{
+  "remotes": [
+    {
+      "name": "Living Room TV",
+      "brand": "Samsung",
+      "type": "TV",
+      "buttons": [
+        { "label": "Power", "section": "POWER", "iconKey": "power", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:FD02" },
+        { "label": "Mute", "section": "MUTE", "iconKey": "volume_off", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:F00F" },
+        { "label": "Vol +", "section": "VOLUME_UP", "iconKey": "volume_up", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:F807" },
+        { "label": "Vol -", "section": "VOLUME_DOWN", "iconKey": "volume_down", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:F40B" },
+        { "label": "Ch +", "section": "CHANNEL_UP", "iconKey": "arrow_up", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:ED12" },
+        { "label": "Ch -", "section": "CHANNEL_DOWN", "iconKey": "arrow_down", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:EF10" },
+        { "label": "Up", "section": "DPAD_UP", "iconKey": "chevron_up", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:9F60" },
+        { "label": "Down", "section": "DPAD_DOWN", "iconKey": "chevron_down", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:9E61" },
+        { "label": "Left", "section": "DPAD_LEFT", "iconKey": "chevron_left", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:9A65" },
+        { "label": "Right", "section": "DPAD_RIGHT", "iconKey": "chevron_right", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:9D62" },
+        { "label": "OK", "section": "DPAD_OK", "iconKey": "ok", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:9768" },
+        { "label": "Home", "section": "UTILITY", "iconKey": "home", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:8679" },
+        { "label": "Back", "section": "UTILITY", "iconKey": "back", "format": "NEC", "frequencyHz": 38000, "payload": "NECext:0707:A758" },
+        { "label": "Menu", "section": "UTILITY", "iconKey": "menu", "format": "PRONTO", "frequencyHz": 38029, "payload": "0000 006D 0006 0000 0156 00AB 0016 0016 0016 0041 0016 0016 0016 0041 0016 0689" },
+        { "label": "Source", "section": "UTILITY", "iconKey": "input", "format": "RAW", "frequencyHz": 38000, "payload": "4500 4500 560 1690 560 1690 560 1690 560 560 560 560 560 560 560 560 560 560 560 1690 560 1690 560 1690 560 560 560 560 560 560 560 560 560 560 560 40000" }
+      ]
+    },
+    {
+      "name": "Bedroom AC",
+      "brand": "Midea",
+      "type": "AC",
+      "buttons": [
+        { "label": "Power", "section": "POWER", "iconKey": "power", "format": "NEC", "frequencyHz": 38000, "payload": "B2:7B" },
+        { "label": "Temp +", "section": "TEMP_UP", "iconKey": "thermostat_up", "format": "RAW", "frequencyHz": 38000, "payload": "4400 4400 540 1620 540 540 540 1620 540 1620 540 540 540 540 540 1620 540 540 540 5200" },
+        { "label": "Temp -", "section": "TEMP_DOWN", "iconKey": "thermostat_down", "format": "RAW", "frequencyHz": 38000, "payload": "4400 4400 540 1620 540 540 540 1620 540 1620 540 540 540 540 540 540 540 1620 540 5200" },
+        { "label": "Mode", "section": "AC_CONTROL", "iconKey": "mode", "format": "NEC", "frequencyHz": 38000, "payload": "B2:1F" },
+        { "label": "Fan Speed", "section": "AC_CONTROL", "iconKey": "fan", "format": "NEC", "frequencyHz": 38000, "payload": "B2:BF" },
+        { "label": "Swing", "section": "AC_CONTROL", "iconKey": "swing", "format": "NEC", "frequencyHz": 38000, "payload": "B2:6B" },
+        { "label": "Turbo", "section": "AC_CONTROL", "iconKey": "bolt", "format": "NEC", "frequencyHz": 38000, "payload": "B2:F5" },
+        { "label": "Sleep", "section": "AC_CONTROL", "iconKey": "sleep", "format": "PRONTO", "frequencyHz": 38029, "payload": "0000 006D 0006 0000 00AC 00AC 0015 0041 0015 0015 0015 0041 0015 0015 0015 05E8" }
+      ]
+    },
+    {
+      "name": "AV Receiver",
+      "brand": "Yamaha",
+      "type": "RECEIVER",
+      "buttons": [
+        { "label": "Power", "section": "POWER", "iconKey": "power", "format": "NEC", "frequencyHz": 38000, "payload": "7E:2A" },
+        { "label": "Mute", "section": "MUTE", "iconKey": "volume_off", "format": "NEC", "frequencyHz": 38000, "payload": "7E:A2" },
+        { "label": "Vol +", "section": "VOLUME_UP", "iconKey": "volume_up", "format": "NEC", "frequencyHz": 38000, "payload": "7E:1A" },
+        { "label": "Vol -", "section": "VOLUME_DOWN", "iconKey": "volume_down", "format": "NEC", "frequencyHz": 38000, "payload": "7E:1B" },
+        { "label": "HDMI 1", "section": "INPUT", "iconKey": "hdmi", "format": "NEC", "frequencyHz": 38000, "payload": "7E:47" },
+        { "label": "HDMI 2", "section": "INPUT", "iconKey": "hdmi", "format": "NEC", "frequencyHz": 38000, "payload": "7E:4A" },
+        { "label": "Optical", "section": "INPUT", "iconKey": "input", "format": "NEC", "frequencyHz": 38000, "payload": "7E:C7" },
+        { "label": "Bluetooth", "section": "INPUT", "iconKey": "bluetooth", "format": "NEC", "frequencyHz": 38000, "payload": "7E:DF" },
+        { "label": "Bass +", "section": "UTILITY", "iconKey": "graphic_eq", "format": "RAW", "frequencyHz": 38000, "payload": "9000 4500 562 562 562 1687 562 562 562 1687 562 562 562 562 562 1687 562 40000" },
+        { "label": "Bass -", "section": "UTILITY", "iconKey": "graphic_eq", "format": "RAW", "frequencyHz": 38000, "payload": "9000 4500 562 562 562 1687 562 562 562 1687 562 1687 562 562 562 562 562 40000" },
+        { "label": "Surround", "section": "UTILITY", "iconKey": "surround", "format": "PRONTO", "frequencyHz": 38029, "payload": "0000 006D 0006 0000 0156 00AB 0016 0041 0016 0041 0016 0016 0016 0016 0016 0689" }
+      ]
+    }
+  ]
+}

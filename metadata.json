@@ -1,0 +1,6 @@
+{
+  "name": "PulseIR",
+  "description": "Offline native Android IR remote control supporting Raw, Pronto Hex, NEC protocols, and Flipper-IRDB .ir import.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
