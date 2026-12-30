@@ -80,7 +80,7 @@ data class RemoteWithButtons(
  */
 @Entity(
     tableName = "irdb_entries",
-    indices = [Index("category"), Index("brand"), Index("isDownloaded")]
+    indices = [Index("category"), Index("brand"), Index("isDownloaded"), Index("source")]
 )
 data class IrdbEntryEntity(
     @PrimaryKey val path: String,
@@ -90,11 +90,71 @@ data class IrdbEntryEntity(
     val deviceType: String,
     val isDownloaded: Boolean = false,
     val savedRemoteId: Long? = null,
-    val buttonCount: Int = 0
+    val buttonCount: Int = 0,
+    val source: String = "FLIPPER" // IrdbSource.name
 ) {
     val type: DeviceType
         get() = DeviceType.fromString(deviceType)
 
     val displayCategory: String
         get() = category.replace('_', ' ')
+
+    val irdbSource: com.example.ir.IrdbSource
+        get() = com.example.ir.IrdbSource.fromString(source)
+}
+
+/**
+ * Room entity representing a saved Macro / Scene sequence.
+ */
+@Entity(tableName = "macros")
+data class MacroEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * Room entity representing a single timed step inside a [MacroEntity].
+ */
+@Entity(
+    tableName = "macro_steps",
+    foreignKeys = [
+        ForeignKey(
+            entity = MacroEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["macroId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = RemoteButtonEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["buttonId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("macroId"), Index("buttonId")]
+)
+data class MacroStepEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val macroId: Long,
+    val buttonId: Long,
+    val remoteName: String,
+    val buttonLabel: String,
+    val delayAfterMs: Long = 500L,
+    val stepOrder: Int = 0
+)
+
+/**
+ * Aggregate pairing a Macro with its ordered steps.
+ */
+data class MacroWithSteps(
+    @Embedded val macro: MacroEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "macroId"
+    )
+    val steps: List<MacroStepEntity>
+) {
+    val sortedSteps: List<MacroStepEntity>
+        get() = steps.sortedBy { it.stepOrder }
 }

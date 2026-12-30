@@ -8,8 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [RemoteDeviceEntity::class, RemoteButtonEntity::class, IrdbEntryEntity::class],
-    version = 2,
+    entities = [
+        RemoteDeviceEntity::class,
+        RemoteButtonEntity::class,
+        IrdbEntryEntity::class,
+        MacroEntity::class,
+        MacroStepEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -42,6 +48,39 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `irdb_entries` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'FLIPPER'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_irdb_entries_source` ON `irdb_entries` (`source`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `macros` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `macro_steps` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `macroId` INTEGER NOT NULL,
+                        `buttonId` INTEGER NOT NULL,
+                        `remoteName` TEXT NOT NULL,
+                        `buttonLabel` TEXT NOT NULL,
+                        `delayAfterMs` INTEGER NOT NULL,
+                        `stepOrder` INTEGER NOT NULL,
+                        FOREIGN KEY(`macroId`) REFERENCES `macros`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`buttonId`) REFERENCES `remote_buttons`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_macro_steps_macroId` ON `macro_steps` (`macroId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_macro_steps_buttonId` ON `macro_steps` (`buttonId`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -49,7 +88,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "pulse_ir_database.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

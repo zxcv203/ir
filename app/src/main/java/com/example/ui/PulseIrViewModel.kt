@@ -4,9 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
+import com.example.data.AppPrefs
 import com.example.data.BatchDownloadProgress
 import com.example.data.FlipperIrdbRepository
 import com.example.data.IrdbEntryEntity
+import com.example.data.MacroStepEntity
+import com.example.data.MacroWithSteps
 import com.example.data.RemoteButtonEntity
 import com.example.data.RemoteRepository
 import com.example.data.RemoteWithButtons
@@ -15,8 +18,12 @@ import com.example.ir.DeviceType
 import com.example.ir.IrFormat
 import com.example.ir.IrManagerHelper
 import com.example.ir.IrTransmissionResult
+import com.example.ir.IrdbSource
 import com.example.ir.ParsedFlipperButton
+import com.example.ui.screens.AutoFinderState
+import com.example.widget.PulseIrWidgetProvider
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,18 +43,22 @@ data class AcDisplayState(
 )
 
 /**
- * State for the offline Flipper-IRDB Device Database catalog tab.
+ * State for the unified multi-source Device Database catalog tab.
  */
 data class IrdbUiState(
     val totalCachedCount: Int = 0,
     val downloadedCount: Int = 0,
     val isSyncingIndex: Boolean = false,
+    val syncingSourceLabel: String? = null,
     val syncError: String? = null,
     val searchQuery: String = "",
+    val selectedSource: IrdbSource? = null,
+    val sourceCounts: Map<IrdbSource, Int> = emptyMap(),
     val selectedCategory: String? = null,
     val selectedBrand: String? = null,
     val categories: List<String> = emptyList(),
     val brandsForCategory: List<String> = emptyList(),
+    val allBrands: List<String> = emptyList(),
     val filteredEntries: List<IrdbEntryEntity> = emptyList(),
     val downloadingPaths: Set<String> = emptySet(),
     val batchProgress: BatchDownloadProgress? = null
@@ -57,15 +68,19 @@ data class PulseIrUiState(
     val isLoading: Boolean = true,
     val hasIrEmitter: Boolean = false,
     val carrierRangeLabel: String? = null,
+    val languageCode: String = "system",
     val remotes: List<RemoteWithButtons> = emptyList(),
     val filteredRemotes: List<RemoteWithButtons> = emptyList(),
+    val macros: List<MacroWithSteps> = emptyList(),
+    val isRunningMacroId: Long? = null,
     val activeFilter: DeviceType? = null,
     val selectedDeviceId: Long? = null,
     val lastTransmission: IrTransmissionResult? = null,
     val pulseSequenceId: Long = 0L,
     val snackbarMessage: String? = null,
     val acStates: Map<Long, AcDisplayState> = emptyMap(),
-    val irdb: IrdbUiState = IrdbUiState()
+    val irdb: IrdbUiState = IrdbUiState(),
+    val autoFinder: AutoFinderState = AutoFinderState()
 ) {
     val selectedRemote: RemoteWithButtons?
         get() = remotes.firstOrNull { it.device.id == selectedDeviceId }
@@ -73,18 +88,22 @@ data class PulseIrUiState(
 
 private data class TransientState(
     val isLoading: Boolean = true,
+    val languageCode: String = "system",
     val activeFilter: DeviceType? = null,
     val selectedDeviceId: Long? = null,
     val lastTransmission: IrTransmissionResult? = null,
     val pulseSequenceId: Long = 0L,
     val snackbarMessage: String? = null,
+    val isRunningMacroId: Long? = null,
     val acStates: Map<Long, AcDisplayState> = emptyMap()
 )
 
 private data class IrdbFilterState(
     val isSyncingIndex: Boolean = false,
+    val syncingSourceLabel: String? = null,
     val syncError: String? = null,
     val searchQuery: String = "",
+    val selectedSource: IrdbSource? = null,
     val selectedCategory: String? = null,
     val selectedBrand: String? = null,
     val downloadingPaths: Set<String> = emptySet(),
@@ -93,6 +112,7 @@ private data class IrdbFilterState(
 
 class PulseIrViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val database = AppDatabase.getInstance(application)
     private val repository = RemoteRepository(application, database.remoteDao())
     private val irdbRepository = FlipperIrdbRepository(database.remoteDao())
@@ -101,21 +121,37 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     private val hasEmitter: Boolean = irHelper.hasIrEmitter()
     private val carrierRange: String? = irHelper.carrierFrequencySummary()
 
-    private val transientState = MutableStateFlow(TransientState())
+    private val transientState = MutableStateFlow(
+        TransientState(languageCode = AppPrefs.getLanguageCode(appContext))
+    )
     private val irdbFilterState = MutableStateFlow(IrdbFilterState())
+    private val autoFinderState = MutableStateFlow(AutoFinderState())
     private var batchJob: Job? = null
+    private var autoFinderJob: Job? = null
+    private var allEntriesSnapshot: List<IrdbEntryEntity> = emptyList()
 
     private val irdbUiState: StateFlow<IrdbUiState> = combine(
         irdbRepository.catalogEntries,
         irdbFilterState
     ) { entries, filter ->
-        val categories = entries.map { it.category }.distinct().sorted()
-        val byCategory = if (filter.selectedCategory == null) {
+        allEntriesSnapshot = entries
+        val sourceCounts = IrdbSource.entries.associateWith { src ->
+            entries.count { it.irdbSource == src }
+        }
+        val bySource = if (filter.selectedSource == null) {
             entries
         } else {
-            entries.filter { it.category == filter.selectedCategory }
+            entries.filter { it.irdbSource == filter.selectedSource }
+        }
+        val categories = bySource.map { it.category }.distinct().sorted()
+        val effectiveCategory = filter.selectedCategory?.takeIf { it in categories }
+        val byCategory = if (effectiveCategory == null) {
+            bySource
+        } else {
+            bySource.filter { it.category == effectiveCategory }
         }
         val brands = byCategory.map { it.brand }.distinct().sorted()
+        val allBrands = entries.map { it.brand }.distinct().sorted()
         val effectiveBrand = filter.selectedBrand?.takeIf { it in brands }
         val byBrand = if (effectiveBrand == null) {
             byCategory
@@ -136,12 +172,16 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
             totalCachedCount = entries.size,
             downloadedCount = entries.count { it.isDownloaded },
             isSyncingIndex = filter.isSyncingIndex,
+            syncingSourceLabel = filter.syncingSourceLabel,
             syncError = filter.syncError,
             searchQuery = filter.searchQuery,
-            selectedCategory = filter.selectedCategory,
+            selectedSource = filter.selectedSource,
+            sourceCounts = sourceCounts,
+            selectedCategory = effectiveCategory,
             selectedBrand = effectiveBrand,
             categories = categories,
             brandsForCategory = brands,
+            allBrands = allBrands,
             filteredEntries = filtered,
             downloadingPaths = filter.downloadingPaths,
             batchProgress = filter.batchProgress
@@ -154,9 +194,11 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
 
     val uiState: StateFlow<PulseIrUiState> = combine(
         repository.allRemotes,
+        repository.allMacros,
         transientState,
-        irdbUiState
-    ) { remotes, transient, irdb ->
+        irdbUiState,
+        autoFinderState
+    ) { remotes, macros, transient, irdb, finder ->
         val filtered = if (transient.activeFilter == null) {
             remotes
         } else {
@@ -166,15 +208,19 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
             isLoading = transient.isLoading && remotes.isEmpty(),
             hasIrEmitter = hasEmitter,
             carrierRangeLabel = carrierRange,
+            languageCode = transient.languageCode,
             remotes = remotes,
             filteredRemotes = filtered,
+            macros = macros,
+            isRunningMacroId = transient.isRunningMacroId,
             activeFilter = transient.activeFilter,
             selectedDeviceId = transient.selectedDeviceId,
             lastTransmission = transient.lastTransmission,
             pulseSequenceId = transient.pulseSequenceId,
             snackbarMessage = transient.snackbarMessage,
             acStates = transient.acStates,
-            irdb = irdb
+            irdb = irdb,
+            autoFinder = finder
         )
     }.stateIn(
         scope = viewModelScope,
@@ -182,7 +228,8 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
         initialValue = PulseIrUiState(
             isLoading = true,
             hasIrEmitter = hasEmitter,
-            carrierRangeLabel = carrierRange
+            carrierRangeLabel = carrierRange,
+            languageCode = AppPrefs.getLanguageCode(appContext)
         )
     )
 
@@ -190,7 +237,17 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.seedIfEmpty()
             transientState.update { it.copy(isLoading = false) }
+            PulseIrWidgetProvider.requestUpdateAll(appContext)
         }
+    }
+
+    fun setLanguage(code: String) {
+        AppPrefs.setLanguageCode(appContext, code)
+        transientState.update { it.copy(languageCode = code) }
+    }
+
+    fun showMessage(msg: String) {
+        transientState.update { it.copy(snackbarMessage = msg) }
     }
 
     fun setFilter(filter: DeviceType?) {
@@ -199,6 +256,10 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectRemote(deviceId: Long?) {
         transientState.update { it.copy(selectedDeviceId = deviceId) }
+        if (deviceId != null && deviceId > 0L) {
+            AppPrefs.setActiveRemoteId(appContext, deviceId)
+            PulseIrWidgetProvider.requestUpdateAll(appContext)
+        }
     }
 
     fun clearSnackbar() {
@@ -258,11 +319,10 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     fun createRemote(name: String, brand: String, type: DeviceType, onCreated: (Long) -> Unit) {
         viewModelScope.launch {
             val id = repository.createRemote(name, brand, type)
+            AppPrefs.setActiveRemoteId(appContext, id)
+            PulseIrWidgetProvider.requestUpdateAll(appContext)
             transientState.update {
-                it.copy(
-                    selectedDeviceId = id,
-                    snackbarMessage = "Created \"${name.trim()}\""
-                )
+                it.copy(selectedDeviceId = id, snackbarMessage = "Created \"${name.trim()}\"")
             }
             onCreated(id)
         }
@@ -277,6 +337,8 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             val id = repository.importFlipperRemote(name, brand, type, buttons)
+            AppPrefs.setActiveRemoteId(appContext, id)
+            PulseIrWidgetProvider.requestUpdateAll(appContext)
             transientState.update {
                 it.copy(
                     selectedDeviceId = id,
@@ -315,6 +377,7 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     fun deleteRemote(remote: RemoteWithButtons) {
         viewModelScope.launch {
             repository.deleteRemote(remote.device.id)
+            PulseIrWidgetProvider.requestUpdateAll(appContext)
             transientState.update { state ->
                 state.copy(
                     selectedDeviceId = if (state.selectedDeviceId == remote.device.id) null else state.selectedDeviceId,
@@ -327,39 +390,105 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     fun deleteButton(button: RemoteButtonEntity) {
         viewModelScope.launch {
             repository.deleteButton(button.id)
+            transientState.update { it.copy(snackbarMessage = "Removed \"${button.label}\"") }
+        }
+    }
+
+    fun restoreBackupJson(jsonText: String) {
+        viewModelScope.launch {
+            repository.restoreBackupJson(jsonText).fold(
+                onSuccess = { count ->
+                    transientState.update { it.copy(snackbarMessage = "Restored $count remotes from backup") }
+                },
+                onFailure = { err ->
+                    transientState.update { it.copy(snackbarMessage = err.message ?: "Invalid backup JSON") }
+                }
+            )
+        }
+    }
+
+    // --- Macros / Scenes ---
+
+    fun createMacro(name: String, steps: List<MacroStepEntity>) {
+        viewModelScope.launch {
+            repository.createMacro(name, steps)
+            transientState.update { it.copy(snackbarMessage = "Saved macro \"$name\"") }
+        }
+    }
+
+    fun deleteMacro(macro: MacroWithSteps) {
+        viewModelScope.launch {
+            repository.deleteMacro(macro.macro.id)
+            transientState.update { it.copy(snackbarMessage = "Deleted \"${macro.macro.name}\"") }
+        }
+    }
+
+    fun runMacro(macro: MacroWithSteps) {
+        if (transientState.value.isRunningMacroId != null) return
+        viewModelScope.launch {
+            transientState.update { it.copy(isRunningMacroId = macro.macro.id) }
+            for (step in macro.sortedSteps) {
+                val button = repository.getButtonById(step.buttonId)
+                if (button != null) {
+                    transmitButton(button)
+                }
+                delay(step.delayAfterMs.coerceIn(100L, 5_000L))
+            }
             transientState.update {
-                it.copy(snackbarMessage = "Removed \"${button.label}\"")
+                it.copy(
+                    isRunningMacroId = null,
+                    snackbarMessage = "Finished macro \"${macro.macro.name}\""
+                )
             }
         }
     }
 
-    // --- Flipper-IRDB offline database sync actions ---
+    // --- Multi-source IRDB sync actions ---
 
     fun ensureIrdbSyncedIfEmpty() {
         viewModelScope.launch {
             if (!irdbFilterState.value.isSyncingIndex && irdbRepository.getCachedCount() == 0) {
-                syncIrdbIndex()
+                syncIrdbIndex(null)
             }
         }
     }
 
-    fun syncIrdbIndex() {
+    fun syncIrdbIndex(source: IrdbSource? = null) {
         if (irdbFilterState.value.isSyncingIndex) return
         viewModelScope.launch {
-            irdbFilterState.update { it.copy(isSyncingIndex = true, syncError = null) }
-            irdbRepository.syncFullIndex().fold(
+            irdbFilterState.update {
+                it.copy(
+                    isSyncingIndex = true,
+                    syncingSourceLabel = source?.displayName ?: "All Sources",
+                    syncError = null
+                )
+            }
+            irdbRepository.syncSources(source) { activeName ->
+                irdbFilterState.update { it.copy(syncingSourceLabel = activeName) }
+            }.fold(
                 onSuccess = { count ->
-                    irdbFilterState.update { it.copy(isSyncingIndex = false, syncError = null) }
+                    irdbFilterState.update {
+                        it.copy(isSyncingIndex = false, syncingSourceLabel = null, syncError = null)
+                    }
                     transientState.update {
-                        it.copy(snackbarMessage = "Synced $count device profiles into local database")
+                        it.copy(snackbarMessage = "Synced $count device entries offline")
                     }
                 },
                 onFailure = { err ->
-                    val message = err.message ?: "Unable to reach Flipper-IRDB on GitHub."
-                    irdbFilterState.update { it.copy(isSyncingIndex = false, syncError = message) }
+                    irdbFilterState.update {
+                        it.copy(
+                            isSyncingIndex = false,
+                            syncingSourceLabel = null,
+                            syncError = err.message ?: "Sync failed"
+                        )
+                    }
                 }
             )
         }
+    }
+
+    fun setIrdbSource(source: IrdbSource?) {
+        irdbFilterState.update { it.copy(selectedSource = source, selectedCategory = null, selectedBrand = null) }
     }
 
     fun setIrdbSearchQuery(query: String) {
@@ -367,9 +496,7 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setIrdbCategory(category: String?) {
-        irdbFilterState.update {
-            it.copy(selectedCategory = category, selectedBrand = null)
-        }
+        irdbFilterState.update { it.copy(selectedCategory = category, selectedBrand = null) }
     }
 
     fun setIrdbBrand(brand: String?) {
@@ -379,25 +506,15 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
     fun downloadIrdbEntry(entry: IrdbEntryEntity) {
         if (entry.path in irdbFilterState.value.downloadingPaths) return
         viewModelScope.launch {
-            irdbFilterState.update {
-                it.copy(downloadingPaths = it.downloadingPaths + entry.path)
-            }
+            irdbFilterState.update { it.copy(downloadingPaths = it.downloadingPaths + entry.path) }
             irdbRepository.downloadAndSaveEntry(entry).fold(
                 onSuccess = {
-                    irdbFilterState.update {
-                        it.copy(downloadingPaths = it.downloadingPaths - entry.path)
-                    }
-                    transientState.update {
-                        it.copy(snackbarMessage = "Saved \"${entry.modelName}\" offline")
-                    }
+                    irdbFilterState.update { it.copy(downloadingPaths = it.downloadingPaths - entry.path) }
+                    transientState.update { it.copy(snackbarMessage = "Saved \"${entry.modelName}\" offline") }
                 },
                 onFailure = { err ->
-                    irdbFilterState.update {
-                        it.copy(downloadingPaths = it.downloadingPaths - entry.path)
-                    }
-                    transientState.update {
-                        it.copy(snackbarMessage = err.message ?: "Failed to download ${entry.modelName}")
-                    }
+                    irdbFilterState.update { it.copy(downloadingPaths = it.downloadingPaths - entry.path) }
+                    transientState.update { it.copy(snackbarMessage = err.message ?: "Failed to download ${entry.modelName}") }
                 }
             )
         }
@@ -446,5 +563,109 @@ class PulseIrViewModel(application: Application) : AndroidViewModel(application)
         batchJob = null
         irdbFilterState.update { it.copy(batchProgress = null) }
         transientState.update { it.copy(snackbarMessage = "Batch download stopped") }
+    }
+
+    // --- Auto-Finder Power Code Tester ---
+
+    fun selectAutoFinderBrand(brand: String) {
+        stopAutoFinderCycle()
+        val candidates = allEntriesSnapshot.filter { it.brand.equals(brand, ignoreCase = true) }
+        autoFinderState.value = AutoFinderState(
+            selectedBrand = brand,
+            candidates = candidates,
+            currentIndex = 0,
+            statusText = "${candidates.size} models ready to test for $brand"
+        )
+    }
+
+    fun testNextAutoFinderPower() {
+        val current = autoFinderState.value
+        if (current.candidates.isEmpty() || current.isTesting) return
+        val idx = current.currentIndex % current.candidates.size
+        val entry = current.candidates[idx]
+
+        viewModelScope.launch {
+            autoFinderState.update {
+                it.copy(
+                    isTesting = true,
+                    currentIndex = idx + 1,
+                    statusText = "Testing ${entry.modelName} (${entry.irdbSource.badgeLabel})…"
+                )
+            }
+            irdbRepository.fetchAndParseEntry(entry).fold(
+                onSuccess = { parsed ->
+                    val powerBtn = parsed.buttons.firstOrNull { it.section == ButtonSection.POWER }
+                        ?: parsed.buttons.firstOrNull()
+                    if (powerBtn != null) {
+                        val tx = irHelper.transmitButton(
+                            label = powerBtn.name,
+                            format = powerBtn.format,
+                            frequencyHz = powerBtn.frequencyHz,
+                            payload = powerBtn.payload
+                        )
+                        transientState.update { s ->
+                            s.copy(lastTransmission = tx, pulseSequenceId = s.pulseSequenceId + 1L)
+                        }
+                        autoFinderState.update {
+                            it.copy(
+                                isTesting = false,
+                                currentParsed = parsed,
+                                currentPowerLabel = powerBtn.name,
+                                statusText = "Sent ${powerBtn.name} from ${entry.modelName}"
+                            )
+                        }
+                    } else {
+                        autoFinderState.update {
+                            it.copy(isTesting = false, statusText = "No Power code found in ${entry.modelName}")
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    autoFinderState.update {
+                        it.copy(isTesting = false, statusText = "Skipped ${entry.modelName}: ${err.message}")
+                    }
+                }
+            )
+        }
+    }
+
+    fun toggleAutoFinderAutoCycle() {
+        if (autoFinderState.value.isAutoCycling) {
+            stopAutoFinderCycle()
+        } else {
+            autoFinderState.update { it.copy(isAutoCycling = true) }
+            autoFinderJob = viewModelScope.launch {
+                while (autoFinderState.value.isAutoCycling) {
+                    testNextAutoFinderPower()
+                    delay(2_200L)
+                }
+            }
+        }
+    }
+
+    fun stopAutoFinderCycle() {
+        autoFinderJob?.cancel()
+        autoFinderJob = null
+        autoFinderState.update { it.copy(isAutoCycling = false) }
+    }
+
+    fun confirmAutoFinderMatch(onSaved: (Long) -> Unit) {
+        stopAutoFinderCycle()
+        val state = autoFinderState.value
+        val parsed = state.currentParsed ?: return
+        val idx = (state.currentIndex - 1).coerceIn(0, state.candidates.lastIndex)
+        val entry = state.candidates.getOrNull(idx) ?: return
+        viewModelScope.launch {
+            val remoteId = irdbRepository.saveParsedRemote(entry, parsed)
+            AppPrefs.setActiveRemoteId(appContext, remoteId)
+            PulseIrWidgetProvider.requestUpdateAll(appContext)
+            transientState.update {
+                it.copy(
+                    selectedDeviceId = remoteId,
+                    snackbarMessage = "Matched & saved \"${parsed.suggestedName}\""
+                )
+            }
+            onSaved(remoteId)
+        }
     }
 }

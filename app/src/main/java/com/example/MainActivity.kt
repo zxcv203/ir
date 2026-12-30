@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -18,7 +20,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +36,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -47,13 +56,16 @@ import com.example.data.RemoteWithButtons
 import com.example.ui.AcDisplayState
 import com.example.ui.PulseIrViewModel
 import com.example.ui.screens.AddCustomButtonSheet
+import com.example.ui.screens.AutoFinderSheet
 import com.example.ui.screens.ConfirmDeleteDialog
 import com.example.ui.screens.DatabaseScreen
 import com.example.ui.screens.HardwareTestGuideDialog
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ImportIrSheet
+import com.example.ui.screens.MacrosScreen
 import com.example.ui.screens.NewRemoteDialog
 import com.example.ui.screens.RemoteScreen
+import com.example.ui.screens.ToolsScreen
 import com.example.ui.theme.AmberGlow
 import com.example.ui.theme.AmberMuted
 import com.example.ui.theme.ChassisBlack
@@ -63,10 +75,13 @@ import com.example.ui.theme.HardwareBorder
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.PulseIrTheme
+import java.util.Locale
 
 private enum class HomeTab {
     REMOTES,
-    DATABASE
+    DATABASE,
+    MACROS,
+    TOOLS
 }
 
 class MainActivity : ComponentActivity() {
@@ -89,6 +104,38 @@ fun PulseIrApp(
     viewModel: PulseIrViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val baseContext = LocalContext.current
+
+    val localizedContext = remember(uiState.languageCode, baseContext) {
+        buildLocalizedContext(baseContext, uiState.languageCode)
+    }
+    val layoutDirection = remember(uiState.languageCode, localizedContext) {
+        val locale = localizedContext.resources.configuration.locales[0]
+        if (locale.language.equals("ar", ignoreCase = true)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    }
+
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalLayoutDirection provides layoutDirection
+    ) {
+        PulseIrAppContent(viewModel = viewModel, uiState = uiState)
+    }
+}
+
+private fun buildLocalizedContext(base: Context, languageCode: String): Context {
+    if (languageCode == "system") return base
+    val locale = Locale.forLanguageTag(languageCode)
+    val config = Configuration(base.resources.configuration)
+    config.setLocale(locale)
+    config.setLayoutDirection(locale)
+    return base.createConfigurationContext(config)
+}
+
+@Composable
+private fun PulseIrAppContent(
+    viewModel: PulseIrViewModel,
+    uiState: com.example.ui.PulseIrUiState
+) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by remember { mutableStateOf(HomeTab.REMOTES) }
@@ -96,6 +143,7 @@ fun PulseIrApp(
     var showImportIrSheet by remember { mutableStateOf(false) }
     var showAddButtonSheet by remember { mutableStateOf(false) }
     var showTestGuide by remember { mutableStateOf(false) }
+    var showAutoFinder by remember { mutableStateOf(false) }
     var pendingDeleteRemote by remember { mutableStateOf<RemoteWithButtons?>(null) }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -113,6 +161,14 @@ fun PulseIrApp(
     ) {
         val isExpanded = maxWidth >= 700.dp
         val showBottomNav = isExpanded || !viewingRemoteOnCompact
+
+        val navItemColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = AmberGlow,
+            selectedTextColor = AmberGlow,
+            unselectedIconColor = InkSecondary,
+            unselectedTextColor = InkSecondary,
+            indicatorColor = AmberMuted
+        )
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -139,40 +195,34 @@ fun PulseIrApp(
                         NavigationBarItem(
                             selected = activeTab == HomeTab.REMOTES,
                             onClick = { activeTab = HomeTab.REMOTES },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.SettingsRemote,
-                                    contentDescription = "Saved remotes"
-                                )
-                            },
-                            label = { Text("Remotes") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = AmberGlow,
-                                selectedTextColor = AmberGlow,
-                                unselectedIconColor = InkSecondary,
-                                unselectedTextColor = InkSecondary,
-                                indicatorColor = AmberMuted
-                            ),
+                            icon = { Icon(Icons.Rounded.SettingsRemote, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_remotes)) },
+                            colors = navItemColors,
                             modifier = Modifier.testTag("nav_tab_remotes")
                         )
                         NavigationBarItem(
                             selected = activeTab == HomeTab.DATABASE,
                             onClick = { activeTab = HomeTab.DATABASE },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
-                                    contentDescription = "Full device database"
-                                )
-                            },
-                            label = { Text("Database") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = AmberGlow,
-                                selectedTextColor = AmberGlow,
-                                unselectedIconColor = InkSecondary,
-                                unselectedTextColor = InkSecondary,
-                                indicatorColor = AmberMuted
-                            ),
+                            icon = { Icon(Icons.Rounded.CloudDownload, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_database)) },
+                            colors = navItemColors,
                             modifier = Modifier.testTag("nav_tab_database")
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == HomeTab.MACROS,
+                            onClick = { activeTab = HomeTab.MACROS },
+                            icon = { Icon(Icons.Rounded.PlaylistPlay, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_macros)) },
+                            colors = navItemColors,
+                            modifier = Modifier.testTag("nav_tab_macros")
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == HomeTab.TOOLS,
+                            onClick = { activeTab = HomeTab.TOOLS },
+                            icon = { Icon(Icons.Rounded.Build, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_tools)) },
+                            colors = navItemColors,
+                            modifier = Modifier.testTag("nav_tab_tools")
                         )
                     }
                 }
@@ -186,40 +236,65 @@ fun PulseIrApp(
                 val activeRemote = uiState.selectedRemote
                     ?: if (isExpanded) uiState.filteredRemotes.firstOrNull() ?: uiState.remotes.firstOrNull() else null
 
+                val tabContent: @Composable (Long?) -> Unit = { selectedId ->
+                    when (activeTab) {
+                        HomeTab.REMOTES -> HomeScreen(
+                            uiState = uiState,
+                            onFilterSelected = viewModel::setFilter,
+                            onRemoteClick = { viewModel.selectRemote(it) },
+                            onDeleteRemote = { pendingDeleteRemote = it },
+                            onOpenNewRemote = { showNewRemoteDialog = true },
+                            onOpenImportIr = { showImportIrSheet = true },
+                            onOpenTestGuide = { showTestGuide = true },
+                            selectedDeviceId = selectedId
+                        )
+                        HomeTab.DATABASE -> DatabaseScreen(
+                            state = uiState.irdb,
+                            onAppear = viewModel::ensureIrdbSyncedIfEmpty,
+                            onSyncIndex = { viewModel.syncIrdbIndex(uiState.irdb.selectedSource) },
+                            onSearchChange = viewModel::setIrdbSearchQuery,
+                            onSelectSource = viewModel::setIrdbSource,
+                            onSelectCategory = viewModel::setIrdbCategory,
+                            onSelectBrand = viewModel::setIrdbBrand,
+                            onDownloadEntry = viewModel::downloadIrdbEntry,
+                            onDownloadBatch = viewModel::downloadFilteredBatch,
+                            onCancelBatch = viewModel::cancelBatchDownload,
+                            onOpenSavedRemote = { id ->
+                                viewModel.selectRemote(id)
+                                activeTab = HomeTab.REMOTES
+                            }
+                        )
+                        HomeTab.MACROS -> MacrosScreen(
+                            macros = uiState.macros,
+                            remotes = uiState.remotes,
+                            isRunningMacroId = uiState.isRunningMacroId,
+                            onRunMacro = viewModel::runMacro,
+                            onCreateMacro = viewModel::createMacro,
+                            onDeleteMacro = viewModel::deleteMacro
+                        )
+                        HomeTab.TOOLS -> ToolsScreen(
+                            languageCode = uiState.languageCode,
+                            remotes = uiState.remotes,
+                            onLanguageChange = viewModel::setLanguage,
+                            onOpenAutoFinder = {
+                                viewModel.ensureIrdbSyncedIfEmpty()
+                                showAutoFinder = true
+                            },
+                            onRestoreBackupJson = viewModel::restoreBackupJson,
+                            onOpenTestGuide = { showTestGuide = true },
+                            onShowMessage = viewModel::showMessage
+                        )
+                    }
+                }
+
                 if (isExpanded) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         Box(
                             modifier = Modifier
-                                .width(380.dp)
+                                .width(390.dp)
                                 .fillMaxHeight()
                         ) {
-                            when (activeTab) {
-                                HomeTab.REMOTES -> HomeScreen(
-                                    uiState = uiState,
-                                    onFilterSelected = viewModel::setFilter,
-                                    onRemoteClick = { viewModel.selectRemote(it) },
-                                    onDeleteRemote = { pendingDeleteRemote = it },
-                                    onOpenNewRemote = { showNewRemoteDialog = true },
-                                    onOpenImportIr = { showImportIrSheet = true },
-                                    onOpenTestGuide = { showTestGuide = true },
-                                    selectedDeviceId = activeRemote?.device?.id
-                                )
-                                HomeTab.DATABASE -> DatabaseScreen(
-                                    state = uiState.irdb,
-                                    onAppear = viewModel::ensureIrdbSyncedIfEmpty,
-                                    onSyncIndex = viewModel::syncIrdbIndex,
-                                    onSearchChange = viewModel::setIrdbSearchQuery,
-                                    onSelectCategory = viewModel::setIrdbCategory,
-                                    onSelectBrand = viewModel::setIrdbBrand,
-                                    onDownloadEntry = viewModel::downloadIrdbEntry,
-                                    onDownloadBatch = viewModel::downloadFilteredBatch,
-                                    onCancelBatch = viewModel::cancelBatchDownload,
-                                    onOpenSavedRemote = { id ->
-                                        viewModel.selectRemote(id)
-                                        activeTab = HomeTab.REMOTES
-                                    }
-                                )
-                            }
+                            tabContent(activeRemote?.device?.id)
                         }
                         VerticalDivider(color = HardwareBorder, thickness = 1.dp)
                         Box(
@@ -238,7 +313,8 @@ fun PulseIrApp(
                                     onBack = {},
                                     onPressButton = viewModel::transmitButton,
                                     onOpenAddButton = { showAddButtonSheet = true },
-                                    onDeleteButton = viewModel::deleteButton
+                                    onDeleteButton = viewModel::deleteButton,
+                                    onShowMessage = viewModel::showMessage
                                 )
                             } else {
                                 Box(
@@ -246,7 +322,7 @@ fun PulseIrApp(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Select or download a remote",
+                                        text = stringResource(R.string.last_signal_idle),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = InkSecondary
                                     )
@@ -257,9 +333,7 @@ fun PulseIrApp(
                 } else {
                     val selected = uiState.selectedRemote
                     if (selected != null) {
-                        BackHandler {
-                            viewModel.selectRemote(null)
-                        }
+                        BackHandler { viewModel.selectRemote(null) }
                         RemoteScreen(
                             remote = selected,
                             hasEmitter = uiState.hasIrEmitter,
@@ -270,40 +344,14 @@ fun PulseIrApp(
                             onBack = { viewModel.selectRemote(null) },
                             onPressButton = viewModel::transmitButton,
                             onOpenAddButton = { showAddButtonSheet = true },
-                            onDeleteButton = viewModel::deleteButton
+                            onDeleteButton = viewModel::deleteButton,
+                            onShowMessage = viewModel::showMessage
                         )
                     } else {
-                        when (activeTab) {
-                            HomeTab.REMOTES -> HomeScreen(
-                                uiState = uiState,
-                                onFilterSelected = viewModel::setFilter,
-                                onRemoteClick = { viewModel.selectRemote(it) },
-                                onDeleteRemote = { pendingDeleteRemote = it },
-                                onOpenNewRemote = { showNewRemoteDialog = true },
-                                onOpenImportIr = { showImportIrSheet = true },
-                                onOpenTestGuide = { showTestGuide = true }
-                            )
-                            HomeTab.DATABASE -> {
-                                BackHandler {
-                                    activeTab = HomeTab.REMOTES
-                                }
-                                DatabaseScreen(
-                                    state = uiState.irdb,
-                                    onAppear = viewModel::ensureIrdbSyncedIfEmpty,
-                                    onSyncIndex = viewModel::syncIrdbIndex,
-                                    onSearchChange = viewModel::setIrdbSearchQuery,
-                                    onSelectCategory = viewModel::setIrdbCategory,
-                                    onSelectBrand = viewModel::setIrdbBrand,
-                                    onDownloadEntry = viewModel::downloadIrdbEntry,
-                                    onDownloadBatch = viewModel::downloadFilteredBatch,
-                                    onCancelBatch = viewModel::cancelBatchDownload,
-                                    onOpenSavedRemote = { id ->
-                                        viewModel.selectRemote(id)
-                                        activeTab = HomeTab.REMOTES
-                                    }
-                                )
-                            }
+                        if (activeTab != HomeTab.REMOTES) {
+                            BackHandler { activeTab = HomeTab.REMOTES }
                         }
+                        tabContent(null)
                     }
                 }
 
@@ -361,6 +409,26 @@ fun PulseIrApp(
                     HardwareTestGuideDialog(
                         hasEmitter = uiState.hasIrEmitter,
                         onDismiss = { showTestGuide = false }
+                    )
+                }
+
+                if (showAutoFinder) {
+                    AutoFinderSheet(
+                        availableBrands = uiState.irdb.allBrands,
+                        state = uiState.autoFinder,
+                        onSelectBrand = viewModel::selectAutoFinderBrand,
+                        onTestNext = viewModel::testNextAutoFinderPower,
+                        onToggleAutoCycle = viewModel::toggleAutoFinderAutoCycle,
+                        onConfirmMatch = {
+                            viewModel.confirmAutoFinderMatch {
+                                showAutoFinder = false
+                                activeTab = HomeTab.REMOTES
+                            }
+                        },
+                        onDismiss = {
+                            viewModel.stopAutoFinderCycle()
+                            showAutoFinder = false
+                        }
                     )
                 }
             }

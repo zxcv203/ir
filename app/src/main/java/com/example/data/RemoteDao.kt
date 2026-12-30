@@ -75,4 +75,38 @@ interface RemoteDao {
         "UPDATE irdb_entries SET isDownloaded = 0, savedRemoteId = NULL, buttonCount = 0 WHERE savedRemoteId = :remoteId"
     )
     suspend fun clearIrdbSavedFlagForRemote(remoteId: Long)
+
+    @Query("SELECT * FROM remote_buttons WHERE id = :buttonId LIMIT 1")
+    suspend fun getButtonById(buttonId: Long): RemoteButtonEntity?
+
+    @Query("SELECT * FROM remotes ORDER BY sortOrder ASC, createdAt ASC LIMIT 1")
+    suspend fun getFirstRemote(): RemoteDeviceEntity?
+
+    @Transaction
+    @Query("SELECT * FROM remotes WHERE id = :deviceId LIMIT 1")
+    suspend fun getRemoteWithButtons(deviceId: Long): RemoteWithButtons?
+
+    // --- Macros / Scenes ---
+
+    @Transaction
+    @Query("SELECT * FROM macros ORDER BY createdAt DESC")
+    fun observeAllMacros(): Flow<List<MacroWithSteps>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMacro(macro: MacroEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMacroSteps(steps: List<MacroStepEntity>)
+
+    @Transaction
+    suspend fun insertMacroWithSteps(macro: MacroEntity, steps: List<MacroStepEntity>): Long {
+        val macroId = insertMacro(macro)
+        if (steps.isNotEmpty()) {
+            insertMacroSteps(steps.mapIndexed { idx, s -> s.copy(macroId = macroId, stepOrder = idx) })
+        }
+        return macroId
+    }
+
+    @Query("DELETE FROM macros WHERE id = :macroId")
+    suspend fun deleteMacroById(macroId: Long)
 }

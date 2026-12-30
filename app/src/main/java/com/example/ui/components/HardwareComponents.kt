@@ -83,7 +83,8 @@ fun HardwareKeyButton(
     variant: HardwareKeyVariant = HardwareKeyVariant.DEFAULT,
     shape: Shape = RoundedCornerShape(18.dp),
     height: Dp = 64.dp,
-    tag: String? = null
+    tag: String? = null,
+    repeatOnHold: Boolean = false
 ) {
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -96,6 +97,18 @@ fun HardwareKeyButton(
         ),
         label = "key_scale"
     )
+
+    // Hold-to-repeat for Volume & Channel rockers
+    LaunchedEffect(isPressed, repeatOnHold) {
+        if (repeatOnHold && isPressed) {
+            kotlinx.coroutines.delay(400L)
+            while (true) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+                kotlinx.coroutines.delay(260L)
+            }
+        }
+    }
 
     val topColor = when (variant) {
         HardwareKeyVariant.POWER -> PowerCrimsonContainer.copy(alpha = 0.95f)

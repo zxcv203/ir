@@ -109,4 +109,29 @@ class RemoteRepository(
     suspend fun deleteButton(buttonId: Long) = withContext(Dispatchers.IO) {
         dao.deleteButtonById(buttonId)
     }
+
+    val allMacros: Flow<List<MacroWithSteps>> = dao.observeAllMacros()
+
+    suspend fun getButtonById(buttonId: Long): RemoteButtonEntity? = withContext(Dispatchers.IO) {
+        dao.getButtonById(buttonId)
+    }
+
+    suspend fun createMacro(name: String, steps: List<MacroStepEntity>): Long = withContext(Dispatchers.IO) {
+        dao.insertMacroWithSteps(MacroEntity(name = name.trim()), steps)
+    }
+
+    suspend fun deleteMacro(macroId: Long) = withContext(Dispatchers.IO) {
+        dao.deleteMacroById(macroId)
+    }
+
+    suspend fun restoreBackupJson(jsonText: String): Result<Int> = withContext(Dispatchers.IO) {
+        BackupExporter.parseLibraryBackupJson(jsonText).map { pairs ->
+            var inserted = 0
+            for ((device, buttons) in pairs) {
+                dao.insertRemoteWithButtons(device, buttons)
+                inserted++
+            }
+            inserted
+        }
+    }
 }

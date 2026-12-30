@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,9 +45,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.BackupExporter
 import com.example.data.RemoteButtonEntity
 import com.example.data.RemoteWithButtons
 import com.example.ir.DeviceType
@@ -59,13 +67,18 @@ import com.example.ui.theme.AmberPrimary
 import com.example.ui.theme.ChassisBlack
 import com.example.ui.theme.ChassisGlow
 import com.example.ui.theme.DeckSurface
-import com.example.ui.theme.DeckSurfaceHigh
 import com.example.ui.theme.HardwareBorder
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
 import com.example.ui.theme.PowerCrimsonBright
 import com.example.ui.theme.StatusEmerald
+
+private enum class DeckMode {
+    MAIN,
+    NUMPAD,
+    MEDIA
+}
 
 @Composable
 fun RemoteScreen(
@@ -79,9 +92,26 @@ fun RemoteScreen(
     onPressButton: (RemoteButtonEntity) -> Unit,
     onOpenAddButton: () -> Unit,
     onDeleteButton: (RemoteButtonEntity) -> Unit,
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var editCustomMode by remember(remote.device.id) { mutableStateOf(false) }
+    var deckMode by remember(remote.device.id) { mutableStateOf(DeckMode.MAIN) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val irText = BackupExporter.exportRemoteToFlipperIr(remote)
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(irText.toByteArray(Charsets.UTF_8))
+                }
+            }.isSuccess
+            onShowMessage(if (ok) "Exported ${remote.device.name}.ir" else "Failed to export .ir file")
+        }
+    }
 
     Column(
         modifier = modifier
@@ -96,7 +126,7 @@ fun RemoteScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showBackButton) {
@@ -134,8 +164,22 @@ fun RemoteScreen(
             IrLedPulseIndicator(
                 pulseSequenceId = pulseSequenceId,
                 hasEmitter = hasEmitter,
-                modifier = Modifier.padding(end = 8.dp)
+                modifier = Modifier.padding(end = 2.dp)
             )
+
+            IconButton(
+                onClick = {
+                    val safeName = remote.device.name.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+                    exportLauncher.launch("${safeName}.ir")
+                },
+                modifier = Modifier.testTag("export_ir_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = stringResource(R.string.action_export_ir),
+                    tint = InkSecondary
+                )
+            }
 
             IconButton(
                 onClick = onOpenAddButton,
@@ -143,10 +187,37 @@ fun RemoteScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add custom button",
+                    contentDescription = stringResource(R.string.action_add_button),
                     tint = AmberGlow
                 )
             }
+        }
+
+        // Deck mode switcher: Main | 0-9 | Media
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DeckModeChip(
+                label = stringResource(R.string.deck_main),
+                selected = deckMode == DeckMode.MAIN,
+                onClick = { deckMode = DeckMode.MAIN },
+                modifier = Modifier.weight(1f)
+            )
+            DeckModeChip(
+                label = stringResource(R.string.deck_numpad),
+                selected = deckMode == DeckMode.NUMPAD,
+                onClick = { deckMode = DeckMode.NUMPAD },
+                modifier = Modifier.weight(1f)
+            )
+            DeckModeChip(
+                label = stringResource(R.string.deck_media),
+                selected = deckMode == DeckMode.MEDIA,
+                onClick = { deckMode = DeckMode.MEDIA },
+                modifier = Modifier.weight(1f)
+            )
         }
 
         // Scrollable remote deck constrained cleanly for tablets
@@ -164,37 +235,54 @@ fun RemoteScreen(
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
-                    top = 8.dp,
+                    top = 10.dp,
                     bottom = 24.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item {
-                    val remaining = when (remote.device.type) {
-                        DeviceType.TV -> TvRemoteDeck(
-                            buttons = remote.sortedButtons,
-                            onPress = onPressButton
-                        )
-                        DeviceType.AC -> AcRemoteDeck(
-                            buttons = remote.sortedButtons,
-                            displayState = acDisplayState,
-                            onPress = onPressButton
-                        )
-                        DeviceType.RECEIVER -> ReceiverRemoteDeck(
-                            buttons = remote.sortedButtons,
-                            onPress = onPressButton
-                        )
-                    }
-
-                    if (remaining.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(22.dp))
-                        CustomButtonsSection(
-                            buttons = remaining,
-                            editMode = editCustomMode,
-                            onToggleEdit = { editCustomMode = !editCustomMode },
-                            onPress = onPressButton,
-                            onDelete = onDeleteButton
-                        )
+                    when (deckMode) {
+                        DeckMode.MAIN -> {
+                            val remaining = when (remote.device.type) {
+                                DeviceType.TV -> TvRemoteDeck(
+                                    buttons = remote.sortedButtons,
+                                    onPress = onPressButton
+                                )
+                                DeviceType.AC -> AcRemoteDeck(
+                                    buttons = remote.sortedButtons,
+                                    displayState = acDisplayState,
+                                    onPress = onPressButton
+                                )
+                                DeviceType.RECEIVER -> ReceiverRemoteDeck(
+                                    buttons = remote.sortedButtons,
+                                    onPress = onPressButton
+                                )
+                            }
+                            if (remaining.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(22.dp))
+                                CustomButtonsSection(
+                                    buttons = remaining,
+                                    editMode = editCustomMode,
+                                    onToggleEdit = { editCustomMode = !editCustomMode },
+                                    onPress = onPressButton,
+                                    onDelete = onDeleteButton
+                                )
+                            }
+                        }
+                        DeckMode.NUMPAD -> {
+                            NumpadDeck(
+                                deviceId = remote.device.id,
+                                buttons = remote.sortedButtons,
+                                onPress = onPressButton
+                            )
+                        }
+                        DeckMode.MEDIA -> {
+                            MediaPlaybackDeck(
+                                deviceId = remote.device.id,
+                                buttons = remote.sortedButtons,
+                                onPress = onPressButton
+                            )
+                        }
                     }
                 }
 
@@ -219,7 +307,7 @@ fun RemoteScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Add Custom IR Button",
+                            text = stringResource(R.string.action_add_button),
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -232,6 +320,32 @@ fun RemoteScreen(
             lastTransmission = lastTransmission,
             hasEmitter = hasEmitter
         )
+    }
+}
+
+@Composable
+private fun DeckModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) AmberMuted else DeckSurface,
+        border = BorderStroke(1.dp, if (selected) AmberPrimary else HardwareBorder)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) AmberGlow else InkSecondary
+            )
+        }
     }
 }
 
@@ -372,7 +486,7 @@ private fun SignalTelemetryBar(
             )
             Column(modifier = Modifier.weight(1f)) {
                 val primaryText = when (lastTransmission) {
-                    null -> if (hasEmitter) "Ready to transmit" else "Preview mode ready"
+                    null -> stringResource(R.string.last_signal_idle)
                     is IrTransmissionResult.Sent -> {
                         val mode = if (lastTransmission.simulated) "SIM" else "TX"
                         "$mode • ${lastTransmission.buttonLabel.uppercase()} (${lastTransmission.protocolLabel})"
@@ -380,7 +494,7 @@ private fun SignalTelemetryBar(
                     is IrTransmissionResult.Error -> "ERR • ${lastTransmission.buttonLabel}"
                 }
                 val secondaryText = when (lastTransmission) {
-                    null -> "Tap any key to inspect frequency & pulse timings"
+                    null -> if (hasEmitter) "Hold Vol/Ch to repeat" else "Preview mode active • Hold Vol/Ch to repeat"
                     is IrTransmissionResult.Sent -> {
                         val kHz = "%.1f kHz".format(lastTransmission.frequencyHz / 1000.0)
                         "$kHz • ${lastTransmission.pulseCount} pulses"

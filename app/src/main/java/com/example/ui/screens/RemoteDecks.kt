@@ -475,6 +475,7 @@ private fun RockerPillar(
                     shape = RoundedCornerShape(18.dp),
                     height = 58.dp,
                     onClick = { onPress(topButton) },
+                    repeatOnHold = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -492,6 +493,7 @@ private fun RockerPillar(
                     shape = RoundedCornerShape(18.dp),
                     height = 58.dp,
                     onClick = { onPress(bottomButton) },
+                    repeatOnHold = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -636,4 +638,137 @@ private fun ButtonGridSection(
             }
         }
     }
+}
+
+/**
+ * Tactile 0–9 numeric keypad matching imported digit keys or sending NEC digit fallback.
+ */
+@Composable
+fun NumpadDeck(
+    deviceId: Long,
+    buttons: List<RemoteButtonEntity>,
+    onPress: (RemoteButtonEntity) -> Unit
+) {
+    val rows = listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+        listOf("Dash", "0", "Enter")
+    )
+    val baseAddress = buttons.firstOrNull { it.irFormat == com.example.ir.IrFormat.NEC }
+        ?.payload?.substringBefore(":")?.takeIf { it.length == 2 } ?: "04"
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        rows.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                row.forEach { key ->
+                    val matched = buttons.firstOrNull {
+                        it.label.equals(key, ignoreCase = true) ||
+                            it.label.equals("Num $key", ignoreCase = true) ||
+                            it.label.equals("KEY_$key", ignoreCase = true)
+                    }
+                    val effective = matched ?: RemoteButtonEntity(
+                        id = -key.hashCode().toLong(),
+                        deviceId = deviceId,
+                        label = key,
+                        section = ButtonSection.CUSTOM.name,
+                        iconKey = "radio",
+                        format = com.example.ir.IrFormat.NEC.name,
+                        frequencyHz = 38_000,
+                        payload = "$baseAddress:${defaultDigitNecCmd(key)}"
+                    )
+                    HardwareKeyButton(
+                        label = if (key == "Dash") "– / ." else key,
+                        variant = if (key == "Enter") HardwareKeyVariant.AMBER else HardwareKeyVariant.DEFAULT,
+                        shape = RoundedCornerShape(20.dp),
+                        height = 68.dp,
+                        onClick = { onPress(effective) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated media playback control pad (`Prev`, `Play/Pause`, `Next`, `Rew`, `Stop`, `FF`).
+ */
+@Composable
+fun MediaPlaybackDeck(
+    deviceId: Long,
+    buttons: List<RemoteButtonEntity>,
+    onPress: (RemoteButtonEntity) -> Unit
+) {
+    data class MediaSlot(val label: String, val aliases: List<String>, val necCmd: String, val amber: Boolean = false)
+    val baseAddress = buttons.firstOrNull { it.irFormat == com.example.ir.IrFormat.NEC }
+        ?.payload?.substringBefore(":")?.takeIf { it.length == 2 } ?: "04"
+
+    val slots = listOf(
+        MediaSlot("Prev", listOf("prev", "previous", "skip back"), "B8"),
+        MediaSlot("Play / Pause", listOf("play", "pause", "play/pause"), "BA", amber = true),
+        MediaSlot("Next", listOf("next", "skip forward"), "B9"),
+        MediaSlot("Rewind", listOf("rew", "rewind"), "BB"),
+        MediaSlot("Stop", listOf("stop"), "BC"),
+        MediaSlot("Fast Fwd", listOf("ff", "fast forward", "fwd"), "BD")
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        slots.chunked(3).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                row.forEach { slot ->
+                    val matched = buttons.firstOrNull { btn ->
+                        val lower = btn.label.lowercase()
+                        slot.aliases.any { lower.contains(it) }
+                    }
+                    val effective = matched ?: RemoteButtonEntity(
+                        id = -slot.label.hashCode().toLong(),
+                        deviceId = deviceId,
+                        label = slot.label,
+                        section = ButtonSection.CUSTOM.name,
+                        iconKey = "radio",
+                        format = com.example.ir.IrFormat.NEC.name,
+                        frequencyHz = 38_000,
+                        payload = "$baseAddress:${slot.necCmd}"
+                    )
+                    HardwareKeyButton(
+                        label = slot.label,
+                        variant = if (slot.amber) HardwareKeyVariant.AMBER else HardwareKeyVariant.DEFAULT,
+                        shape = RoundedCornerShape(18.dp),
+                        height = 76.dp,
+                        onClick = { onPress(effective) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun defaultDigitNecCmd(key: String): String = when (key) {
+    "0" -> "10"
+    "1" -> "11"
+    "2" -> "12"
+    "3" -> "13"
+    "4" -> "14"
+    "5" -> "15"
+    "6" -> "16"
+    "7" -> "17"
+    "8" -> "18"
+    "9" -> "19"
+    "Dash" -> "1A"
+    "Enter" -> "44"
+    else -> "00"
 }

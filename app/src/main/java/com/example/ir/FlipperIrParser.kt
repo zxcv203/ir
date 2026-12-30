@@ -239,6 +239,46 @@ data: 4500 4500 560 1690 560 1690 560 1690 560 560 560 560 560 560 560 560 560 5
                             )
                         }
 
+                        protocol.equals("RC5", ignoreCase = true) ||
+                            protocol.equals("RC5X", ignoreCase = true) ||
+                            protocol.equals("RC6", ignoreCase = true) ||
+                            protocol.startsWith("Kaseikyo", ignoreCase = true) ||
+                            protocol.startsWith("Panasonic", ignoreCase = true) ||
+                            protocol.equals("Pioneer", ignoreCase = true) -> {
+                            val addrBytes = extractHexBytes(addressStr)
+                            val cmdBytes = extractHexBytes(commandStr)
+                            if (addrBytes.isEmpty() || cmdBytes.isEmpty()) {
+                                skipped++
+                                warnings.add("Skipped '$cleanLabel': missing $protocol hex bytes.")
+                                continue
+                            }
+                            val addrVal = addrBytes[0]
+                            val subVal = addrBytes.getOrElse(1) { -1 }
+                            val cmdVal = cmdBytes[0]
+                            val encoded = ProtocolEncoders.encodeByProtocolName(
+                                protocol = protocol,
+                                device = addrVal,
+                                subdevice = subVal,
+                                command = cmdVal
+                            )
+                            if (encoded == null) {
+                                skipped++
+                                warnings.add("Skipped '$cleanLabel': unable to encode '$protocol'.")
+                                continue
+                            }
+                            buttons.add(
+                                ParsedFlipperButton(
+                                    name = cleanLabel,
+                                    section = inferredSection,
+                                    iconKey = inferredIcon,
+                                    format = IrFormat.RAW,
+                                    frequencyHz = encoded.frequencyHz,
+                                    payload = encoded.pattern.joinToString(" "),
+                                    protocolDetail = "${encoded.protocolLabel} • ${encoded.frequencyHz / 1000} kHz"
+                                )
+                            )
+                        }
+
                         else -> {
                             skipped++
                             warnings.add("Skipped '$cleanLabel': unsupported protocol '$protocol'.")
@@ -284,6 +324,11 @@ data: 4500 4500 560 1690 560 1690 560 1690 560 560 560 560 560 560 560 560 560 5
             .mapNotNull { token -> token.removePrefix("0x").removePrefix("0X").toIntOrNull(16) }
             .map { it and 0xFF }
     }
+
+    fun humanizePublicLabel(raw: String): String = humanizeLabel(raw)
+    fun inferDeviceTypePublic(name: String, buttonLabels: List<String>): DeviceType = inferDeviceType(name, buttonLabels)
+    fun inferSectionPublic(label: String): ButtonSection = inferSection(label)
+    fun inferIconKeyPublic(label: String, section: ButtonSection): String = inferIconKey(label, section)
 
     private fun humanizeLabel(raw: String): String {
         return raw

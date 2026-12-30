@@ -77,6 +77,7 @@ fun DatabaseScreen(
     onAppear: () -> Unit,
     onSyncIndex: () -> Unit,
     onSearchChange: (String) -> Unit,
+    onSelectSource: (com.example.ir.IrdbSource?) -> Unit,
     onSelectCategory: (String?) -> Unit,
     onSelectBrand: (String?) -> Unit,
     onDownloadEntry: (IrdbEntryEntity) -> Unit,
@@ -113,8 +114,44 @@ fun DatabaseScreen(
                     totalCached = state.totalCachedCount,
                     downloadedCount = state.downloadedCount,
                     isSyncing = state.isSyncingIndex,
+                    syncingLabel = state.syncingSourceLabel,
                     onSyncClick = onSyncIndex
                 )
+            }
+
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = state.selectedSource == null,
+                            onClick = { onSelectSource(null) },
+                            label = { Text("All Sources") },
+                            colors = irdbChipColors(),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = state.selectedSource == null,
+                                borderColor = HardwareBorder,
+                                selectedBorderColor = AmberPrimary
+                            )
+                        )
+                    }
+                    items(com.example.ir.IrdbSource.entries) { src ->
+                        val selected = state.selectedSource == src
+                        val count = state.sourceCounts[src] ?: 0
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectSource(if (selected) null else src) },
+                            label = { Text("${src.badgeLabel} ($count)") },
+                            colors = irdbChipColors(),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = HardwareBorder,
+                                selectedBorderColor = AmberPrimary
+                            )
+                        )
+                    }
+                }
             }
 
             if (state.syncError != null) {
@@ -399,6 +436,7 @@ private fun DatabaseHeader(
     totalCached: Int,
     downloadedCount: Int,
     isSyncing: Boolean,
+    syncingLabel: String?,
     onSyncClick: () -> Unit
 ) {
     Row(
@@ -415,10 +453,12 @@ private fun DatabaseHeader(
                 color = InkPrimary
             )
             Text(
-                text = if (totalCached > 0) {
-                    "$totalCached devices indexed • $downloadedCount saved offline"
+                text = if (isSyncing && syncingLabel != null) {
+                    "Syncing $syncingLabel…"
+                } else if (totalCached > 0) {
+                    "$totalCached indexed • $downloadedCount saved offline"
                 } else {
-                    "Flipper-IRDB live catalog"
+                    "Flipper • IRDB • SmartIR • LIRC"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkSecondary
@@ -514,7 +554,7 @@ private fun IrdbEntryRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${entry.brand} • ${entry.displayCategory}" +
+                    text = "${entry.irdbSource.badgeLabel} • ${entry.brand} • ${entry.displayCategory}" +
                         if (entry.buttonCount > 0) " • ${entry.buttonCount} keys" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkTertiary,
